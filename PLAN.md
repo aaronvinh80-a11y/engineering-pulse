@@ -157,8 +157,8 @@ Path params are validated against GitHub naming rules
 | `GET /healthz` | Liveness | 200 | — |
 | `GET /readyz` | DB reachable, migrations applied | 200 | 503 |
 | `GET /api/v1/repos` | Synced repositories with coverage and freshness | 200 | — |
-| `POST /api/v1/repos/{owner}/{repo}/syncs` 🔑 | Start sync. Body `{ "historyDays": 1..365 }` (default 180) | 202 + `Location: /api/v1/syncs/{id}`; an already-running job for the repo is returned instead of a new one | 400, 401, 403 (allowlist), 404 (repo not on GitHub), 429 |
-| `GET /api/v1/syncs/{id}` | Job status, stage, counts, error code | 200 | 404 |
+| `POST /api/v1/repos/{owner}/{repo}/syncs` 🔑 | Start sync. Body `{ "historyDays": 1..365 }` (default 180) | 202 + `Location: /api/v1/syncs/{id}`; an already-running job for the repo is returned instead of a new one | 400, 401, 403 `REPO_NOT_ALLOWED` (allowlist) / `REPO_NOT_PUBLIC` (private repos are refused), 404 `REPO_NOT_FOUND`, 429; upstream failures while validating the repo: 502 `UPSTREAM_AUTH_FAILED`/`UPSTREAM_ERROR`, 503 `UPSTREAM_RATE_LIMITED` + `Retry-After`, 504 `UPSTREAM_TIMEOUT` |
+| `GET /api/v1/syncs/{id}` | Job status, stage, counts, error code | 200 | 400 (not a UUID), 404 `SYNC_NOT_FOUND` |
 | `GET /api/v1/repos/{owner}/{repo}/metrics` | Summary metrics, current vs previous | 200 | 400, 404 `REPO_NOT_SYNCED`, 409 `RANGE_NOT_SYNCED` |
 | `GET /api/v1/repos/{owner}/{repo}/leaderboards?limit=10` | Top authors and reviewers | 200 | same |
 | `GET /api/v1/repos/{owner}/{repo}/trends` | Weekly buckets for charts | 200 | same |
@@ -389,7 +389,7 @@ These are listed in README and in the insight `caveats` where relevant.
 | PR size | `GET /repos/{o}/{r}/pulls/{n}` | Merged PRs without size yet |
 | Reviews | `GET /repos/{o}/{r}/pulls/{n}/reviews` | See "review refresh" below; full list per PR, replaced atomically |
 | PR comments | `GET /repos/{o}/{r}/issues/{n}/comments` | Only merged PRs with no qualifying review, to split "commented only" from "no human feedback". Only author, timestamp and ID are stored |
-| Issues changed since cursor | `GET /repos/{o}/{r}/issues?state=all&since=…&per_page=100` | Drop items with `pull_request` |
+| Issues changed since cursor | `GET /repos/{o}/{r}/issues?state=all&since=…&per_page=100` | Drop items with `pull_request` before validation (they are not counted as rejected) |
 | All open issues | `GET /repos/{o}/{r}/issues?state=open&per_page=100` | Every sync |
 
 ### Coverage, freshness and checkpoints
@@ -430,29 +430,32 @@ replaced per PR, and checkpoints only move after success.
 A PR's reviews are refetched when **any** of these holds:
 
 - the PR's `updated_at` is later than its `reviews_synced_at` (GitHub updates `updated_at` when
-  activity happens on the PR; Phase 2 verifies this against the live API and records the result);
+  activity happens on the PR; checked live in Phase 2: 0 of 455 reviewed fastify PRs had a review
+  after `updated_at`, see `NOTES.md`);
 - the PR is open; or it closed within the last 7 days (safety net if the assumption above has
   gaps).
 
 Refetches send `If-None-Match` with the stored ETag. A `304 Not Modified` does not count against
-the GitHub primary rate limit, so the safety net is cheap.
+the GitHub primary rate limit (consistent with the Phase 2 measurement), so the safety net is cheap.
 
 ### Interruption, rate limits and failures
 
-- On startup, any `running` sync is marked `failed` with `INTERRUPTED`.
+- On startup, any `running` sync is marked `failed` with `INTERRUPTED`. On graceful shutdown,
+  running syncs are aborted and marked the same way.
 - Each request: 15 s timeout; up to 3 attempts with exponential backoff and jitter on 5xx and
   network errors.
 - Rate limits: read `x-ratelimit-remaining`/`x-ratelimit-reset` and `retry-after`. On secondary
   limits wait `retry-after` (bounded). If the primary limit is exhausted and reset is more than
   60 s away, fail the run with `UPSTREAM_RATE_LIMITED` and report the reset time.
-- Pagination follows `Link` headers only if the URL origin is `https://api.github.com`.
+- Pagination follows `Link` headers only if the URL origin is `https://api.github.com`. Request
+  URLs are built from encoded path segments; empty, `.` and `..` segments are refused.
 - Concurrency for per-PR calls: 4.
 
 ### Expected cost
 
-Initial 180-day backfill for a repo the size of fastify/fastify is estimated in the hundreds to
-low thousands of requests, below the 5,000/hour authenticated limit. Phase 2 measures and records
-the real figure; incremental syncs are expected to cost a small fraction.
+Measured on fastify/fastify on 2026-12-06 (live GitHub; details in `NOTES.md`). A 180-day backfill
+took 883 requests and 158 s. An immediate incremental re-sync took 169 requests in 34 s; 161 of
+them were `304` review re-checks, and the primary rate-limit budget fell by only 8.
 
 ---
 
@@ -884,7 +887,5 @@ Rough budget: Day 1 = phases 0–3; Day 2 = phases 4–7.
 
 ## 13. Remaining open items
 
-- Verify live in Phase 2 that review submission updates the PR's `updated_at` (the 7-day and
-  open-PR safety net covers it either way).
 - Confirm `claude-sonnet-5-5` with one live request in Phase 4 and choose the effort level from
   the eval run.
