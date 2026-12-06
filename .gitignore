@@ -42,3 +42,6 @@ INTERVIEW_PREP.md
 # Temporary files
 tmp/
 .cache/
+
+# LLM evaluation results (live runs, may contain model output)
+server/eval/results/

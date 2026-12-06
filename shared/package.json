@@ -1,0 +1,17 @@
+{
+  "name": "@engineering-pulse/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Public API contract: Zod schemas and inferred types",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "development": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "zod": "^4.1.12"
+  }
+}

@@ -824,18 +824,26 @@ Rough budget: Day 1 = phases 0–3; Day 2 = phases 4–7.
 **Scope**
 
 - npm workspaces `shared` and `server` (`web` is added in Phase 6, to avoid empty scaffolding).
-- Node 22 pinned via `engines` and `.nvmrc`; TypeScript strict (`strict`,
-  `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`); ESLint (typescript-eslint, type-aware)
-  and Prettier; Vitest.
-- `config.ts`: Zod-validated env (`PORT`, `HOST`, `LOG_LEVEL`, `DATABASE_PATH`, `GITHUB_TOKEN`,
-  optional `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT`, `API_KEY`,
-  `GITHUB_REPO_ALLOWLIST`).
+- Node 22 pinned via `engines` (`>=22.13.0 <23`), `.npmrc` `engine-strict=true` and `.nvmrc`;
+  TypeScript 6.0 strict (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`) with
+  project references; ESLint (typescript-eslint `strictTypeChecked`) and Prettier; Vitest.
+  TypeScript is pinned to 6.0 because typescript-eslint supports `<6.1`.
+- `config.ts`: Zod-validated env for what Phase 0 uses (`NODE_ENV`, `HOST`, `PORT`, `LOG_LEVEL`,
+  required `GITHUB_TOKEN`, optional `ANTHROPIC_API_KEY`, `API_KEY`). `DATABASE_PATH`,
+  `ANTHROPIC_MODEL`, `ANTHROPIC_EFFORT` and `GITHUB_REPO_ALLOWLIST` are added in the phases that
+  use them, so no configuration exists without code reading it.
 - `buildApp()` with `/healthz`, request IDs (`x-request-id`), pino with redaction,
   problem+json error and not-found handlers, graceful shutdown on SIGTERM/SIGINT.
+- Zod route schemas through a ~30-line validator compiler and type provider in
+  `server/src/http/zod.ts` instead of `fastify-type-provider-zod`, which requires
+  `@fastify/swagger` and `openapi-types` as peers we do not need.
+- `shared` exports TypeScript sources under a `development` condition (used by `tsx` and Vitest)
+  and compiled `dist` otherwise (used by `npm start` and Docker).
 - `.env.example` with placeholders and comments; `.gitignore` additions (`server/eval/results/`).
-- GitHub Actions: `npm ci`, lint, typecheck, test, build on push and pull request; Node 22;
-  `permissions: contents: read`; no secrets.
-- Root scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test`, `check` (all of them).
+- GitHub Actions: `npm ci`, lint, format check, typecheck, test, build on push and pull request;
+  Node from `.nvmrc`; `permissions: contents: read`; no secrets.
+- Root scripts: `dev`, `build`, `start`, `lint`, `format`, `format:check`, `typecheck`, `test`,
+  `check` (lint, format check, typecheck, test, build).
 
 **Acceptance criteria**
 
