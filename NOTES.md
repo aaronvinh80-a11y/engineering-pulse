@@ -96,3 +96,62 @@ last 7 days. The measurements above show it is close to free.
 - The server log for both runs contains no `warn` or `error` entries and no token value. I
   checked for the `github_pat_` prefix.
 - No record failed schema validation (0 rejected) and no per-PR resource returned 404.
+
+## Phase 3: metrics, analytics API and `npm run verify`
+
+### Hand-calculated fixture (mocked)
+
+`server/test/fixtures/metrics-worksheet.md` works out every metric by hand for a 12-PR, 7-issue
+dataset. The dataset covers the window boundaries, a PR merged exactly at the window end, a
+self-review, a post-merge review, a review timestamped before the PR was created (a negative
+duration), an unknown size, bots and size-bucket boundaries. `metrics.test.ts` asserts the pure
+functions reproduce every value, and `analytics-routes.test.ts` checks a selection end to end
+through SQLite and HTTP. The implementation matched the worksheet on the first run.
+
+### Live reconciliation (live GitHub)
+
+Run on 2026-12-06 against the database from the Phase 2 sync, after a further incremental sync
+(170 requests, 161 of them `304`; coverage through `2026-12-06T11:20:14.982Z`). Counts include
+bots; GitHub figures are Search `total_count`.
+
+`npm run verify -- --repo fastify/fastify` (default period 2026-11-08..2026-12-05), exit 0:
+
+```
+metric        ours  github  diff  status  note
+prsOpened     82    82      0     match
+prsMerged     30    30      0     match
+issuesOpened  11    11      0     match
+issuesClosed  6     6       0     match
+```
+
+`npm run verify -- --repo fastify/fastify --from 2026-09-01 --to 2026-09-30`, exit 0:
+
+```
+metric        ours  github  diff  status  note
+prsOpened     50    50      0     match
+prsMerged     24    24      0     match
+issuesOpened  8     8       0     match
+issuesClosed  8     8       0     match
+```
+
+A period starting before the synced history (2026-05) is refused with exit code 2 and a message
+naming the coverage.
+
+### Analytics API on live data (live GitHub)
+
+`GET /metrics` for the default period answered in 5 ms (curl `time_total`, local). With bots
+excluded: 74 PRs opened, 22 merged (all 22 reviewed before merging), 149 open at the period end,
+56 of them awaiting a first review; `excludedBotRecords` 20. The verify run's 82 opened and 30
+merged include bots, so the two sets of figures are consistent. Error paths behaved as specified
+on the live database: 409 for a period whose previous period starts before the history, 404 for
+an unsynced repository, 400 for a future `to`, and `complete: false` with a warning for a period
+that includes today.
+
+### Comments for PRs reviewed only after merging
+
+The sync used to skip comment fetching for any merged PR with a qualifying review, including one
+whose only review came after the merge. Such a PR would then have been classified as "no human
+feedback" even if people had commented before the merge. It now fetches comments unless there is
+a qualifying review before the merge. On the live fastify data this affects 0 PRs (no merged PR
+has only post-merge reviews), so the fix is covered by a mocked store test rather than by an
+observed difference.

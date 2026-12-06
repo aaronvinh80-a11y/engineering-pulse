@@ -159,8 +159,8 @@ Path params are validated against GitHub naming rules
 | `GET /api/v1/repos` | Synced repositories with coverage and freshness | 200 | — |
 | `POST /api/v1/repos/{owner}/{repo}/syncs` 🔑 | Start sync. Body `{ "historyDays": 1..365 }` (default 180) | 202 + `Location: /api/v1/syncs/{id}`; an already-running job for the repo is returned instead of a new one | 400, 401, 403 `REPO_NOT_ALLOWED` (allowlist) / `REPO_NOT_PUBLIC` (private repos are refused), 404 `REPO_NOT_FOUND`, 429; upstream failures while validating the repo: 502 `UPSTREAM_AUTH_FAILED`/`UPSTREAM_ERROR`, 503 `UPSTREAM_RATE_LIMITED` + `Retry-After`, 504 `UPSTREAM_TIMEOUT` |
 | `GET /api/v1/syncs/{id}` | Job status, stage, counts, error code | 200 | 400 (not a UUID), 404 `SYNC_NOT_FOUND` |
-| `GET /api/v1/repos/{owner}/{repo}/metrics` | Summary metrics, current vs previous | 200 | 400, 404 `REPO_NOT_SYNCED`, 409 `RANGE_NOT_SYNCED` |
-| `GET /api/v1/repos/{owner}/{repo}/leaderboards?limit=10` | Top authors and reviewers | 200 | same |
+| `GET /api/v1/repos/{owner}/{repo}/metrics` | Summary metrics, current vs previous | 200 | 400 `VALIDATION_ERROR` (format) / `INVALID_RANGE` (range rules), 404 `REPO_NOT_SYNCED`, 409 `RANGE_NOT_SYNCED` |
+| `GET /api/v1/repos/{owner}/{repo}/leaderboards?limit=10` | Top authors and reviewers (`limit` 1–50) | 200 | same |
 | `GET /api/v1/repos/{owner}/{repo}/trends` | Weekly buckets for charts | 200 | same |
 | `GET /api/v1/repos/{owner}/{repo}/insights` | LLM narrative, hypotheses, evidence | 200 | same + 401 (refresh without key), 502 `LLM_OUTPUT_INVALID` / `LLM_REFUSED`, 503 `LLM_NOT_CONFIGURED` / `LLM_UNAVAILABLE`, 504 `LLM_TIMEOUT` |
 
@@ -194,10 +194,13 @@ limit and the Anthropic budget.
 }
 ```
 
-Completeness rules (never return incomplete data as complete):
+Completeness rules (never return incomplete data as complete). Each endpoint checks the data
+it needs: metrics need the previous period, so their 409 applies from its start; leaderboards
+and trends cover the period only (`previousPeriod: null`), so they need only that.
 
 - Previous period starts before `historyStart` → **409** `RANGE_NOT_SYNCED`.
-- Repo never fully synced → **404** `REPO_NOT_SYNCED` (or 409 while the first sync runs).
+- Repo never fully synced → **404** `REPO_NOT_SYNCED` (or 409 `RANGE_NOT_SYNCED` while the first
+  sync runs).
 - Period ends after `completeThrough` (data is older than the end of the range, e.g. range
   includes today) → **200** with `coverage.complete = false` and a warning naming the gap. The
   dashboard shows a banner; the insight fact sheet carries the flag and the model must caveat it.
@@ -216,6 +219,11 @@ Every metric is a `Comparison`:
   "lowSample": false
 }
 ```
+
+Counts are compared as `{ current, previous, delta, deltaPct }`; rates and shares as
+`{ current: { value, n }, previous: { value, n }, delta, deltaPct, lowSample }` with values as
+fractions 0–1 rounded to three decimals. The full response contract is the Zod schema
+`MetricsResponseSchema` in `shared/src/analytics.ts`.
 
 Statistics are `null` when `n = 0`; `deltaPct` is `null` when the previous value is 0 or null;
 `lowSample` is true when either side has `n < 5`.
@@ -352,6 +360,30 @@ is stated in the README.
 - Trends: 7-day buckets aligned to `W.start`, last bucket flagged `partial` if shorter:
   `prsOpened`, `prsMerged`, p50 `cycleTimeHours`, p50 `timeToFirstReviewHours`, `reviewsSubmitted`.
 
+### Implementation decisions (Phase 3)
+
+- **Bots are filtered by the actor of each record.** `includeBots=false` drops bot-authored PRs
+  and issues and bot reviews. A human's review of a bot's PR still counts as review activity.
+  Feedback groups, time to first review and `awaitingFirstReview` always require a human review,
+  whatever `includeBots` says: they measure waiting for people, and a bot that comments within
+  seconds would otherwise hide the wait.
+- **`excludedBotRecords`** counts, for the current period, bot-authored PRs and issues created,
+  closed or merged in it or open at its end, plus bot reviews submitted in it.
+- **Feedback group `unknown`.** A merged PR without a review before the merge whose comments were
+  never fetched cannot be classified; it is reported as `unknown` and left out of the shares
+  instead of being guessed. A completed sync fetches those comments, so this is normally 0.
+- **Anomalies** are reported per period: `negativeDurations` per statistic and `sizeUnknown`
+  (merged PRs without a fetched size, excluded from size statistics).
+- **`awaitingFirstReview`** is a count comparison plus a separate p50 age comparison
+  (`awaitingFirstReviewAgeHours`); `openPrBacklogOlderThan7Days` is its own count comparison.
+- **Reviews on PRs closed before the range** are still loaded and counted when submitted in it:
+  the analytics store loads reviews by `submitted_at`, separately from PRs.
+- **Rounding** is half away from zero, symmetric for negative values; deltas are computed from
+  unrounded values.
+- **Login order** for ties uses plain code-unit comparison, not the server locale.
+- **Migration 002** indexes `sync_runs(repo_full_name, started_at)`, since every analytics
+  response reports the repository's latest sync.
+
 ### Historical limitations of GitHub's current-state data
 
 GitHub's REST resources describe the *current* state, not a history. Consequences:
@@ -388,7 +420,7 @@ These are listed in README and in the insight `caveats` where relevant.
 | All open PRs | `GET /repos/{o}/{r}/pulls?state=open&per_page=100` | Every sync, so long-idle open PRs are in the backlog |
 | PR size | `GET /repos/{o}/{r}/pulls/{n}` | Merged PRs without size yet |
 | Reviews | `GET /repos/{o}/{r}/pulls/{n}/reviews` | See "review refresh" below; full list per PR, replaced atomically |
-| PR comments | `GET /repos/{o}/{r}/issues/{n}/comments` | Only merged PRs with no qualifying review, to split "commented only" from "no human feedback". Only author, timestamp and ID are stored |
+| PR comments | `GET /repos/{o}/{r}/issues/{n}/comments` | Only merged PRs with no qualifying review **before the merge**, to split "commented only" from "no human feedback". Only author, timestamp and ID are stored |
 | Issues changed since cursor | `GET /repos/{o}/{r}/issues?state=all&since=…&per_page=100` | Drop items with `pull_request` before validation (they are not counted as rejected) |
 | All open issues | `GET /repos/{o}/{r}/issues?state=open&per_page=100` | Every sync |
 
@@ -788,6 +820,14 @@ Known differences, printed with the report:
   we compare like with like.
 - **Rate limit:** search allows 30 requests/minute authenticated; the script runs a handful of
   queries.
+
+Usage: `npm run verify -- --repo owner/name [--from YYYY-MM-DD] [--to YYYY-MM-DD]` (default
+period as in the API). It reads the database read-only and refuses a period outside the synced
+coverage. Search ranges are written `from T00:00:00+00:00 .. to T23:59:59+00:00`, which equals
+the half-open window because GitHub timestamps have whole seconds. A difference counts as
+explained when GitHub reports `incomplete_results` or the period ended within 24 hours. Exit
+codes: 0 all match or are explained, 1 unexplained mismatch, 2 usage, configuration or coverage
+error.
 
 Output is a table of ours / GitHub / difference with an explanation column and a non-zero exit
 code on unexplained mismatches.
