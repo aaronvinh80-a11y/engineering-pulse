@@ -90,6 +90,7 @@ export class GitHubStore {
   private readonly markCommentsSyncedStmt: Statement;
   private readonly upsertIssueStmt: Statement;
   private readonly syncStateStmt: Statement;
+  private readonly reviewedPrsStmt: Statement;
 
   constructor(private readonly db: Database) {
     this.upsertRepositoryStmt = db.prepare(`
@@ -159,6 +160,12 @@ export class GitHubStore {
              additions IS NOT NULL AS hasSize, reviews_synced_at AS reviewsSyncedAt,
              reviews_etag AS reviewsEtag, comments_synced_at AS commentsSyncedAt
       FROM pull_requests WHERE repo_id = ? ORDER BY number`);
+    // A qualifying review: submitted by a human who is not the PR author (see PLAN.md §4).
+    this.reviewedPrsStmt = db.prepare(`
+      SELECT DISTINCT r.pr_number AS number
+      FROM pr_reviews r
+      JOIN pull_requests p ON p.repo_id = r.repo_id AND p.number = r.pr_number
+      WHERE r.repo_id = ? AND r.reviewer_is_bot = 0 AND r.reviewer_login <> p.author_login`);
   }
 
   upsertRepository(repo: RepositoryRecord): void {
@@ -240,6 +247,12 @@ export class GitHubStore {
         this.upsertIssueStmt.run({ ...issue, authorIsBot: bit(issue.authorIsBot) });
       }
     })();
+  }
+
+  /** Numbers of PRs with at least one qualifying (human, non-author) review. */
+  prNumbersWithQualifyingReview(repoId: number): Set<number> {
+    const rows = this.reviewedPrsStmt.all(repoId) as { number: number }[];
+    return new Set(rows.map((row) => row.number));
   }
 
   pullRequestSyncStates(repoId: number): PullRequestSyncState[] {
