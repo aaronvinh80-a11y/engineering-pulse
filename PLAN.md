@@ -458,9 +458,24 @@ the real figure; incremental syncs are expected to cost a small fraction.
 
 ## 6. Database schema (SQLite)
 
-Plain SQL migrations `server/src/db/migrations/NNN_name.sql`, applied in order at startup, tracked
-in `schema_migrations`. Timestamps are ISO-8601 UTC strings. Pragmas: `journal_mode=WAL`,
-`foreign_keys=ON`, `busy_timeout=5000`.
+Migrations are plain SQL held in TypeScript modules (`server/src/db/migrations/NNN_name.ts`) so
+they ship in the compiled build with no copy step. They are applied in order at startup, each in
+its own transaction with its `schema_migrations` row; a database newer than the build is refused.
+Pragmas: `journal_mode=WAL`, `synchronous=NORMAL`, `foreign_keys=ON`, `busy_timeout=5000`.
+
+Implementation notes (Phase 1):
+
+- **One timestamp format.** Every stored timestamp is `YYYY-MM-DDTHH:mm:ss.sssZ`
+  (`Date#toISOString()`), enforced by a `CHECK … GLOB` on each column. SQLite compares text, and
+  GitHub's `…:00Z` sorts after `…:00.000Z`, so mixed formats would break range queries.
+- **Idempotent writes.** PR and issue upserts skip rows older than the stored `updated_at`;
+  re-listing a PR never clears its size or review bookkeeping.
+- **One running sync per repository** is also enforced by a partial unique index
+  (`WHERE status = 'running'`).
+- **Coverage never shrinks:** `history_start` only moves earlier and `complete_through` only moves
+  later, in the same transaction that marks the run `succeeded`.
+- The schema below is abbreviated; the migration adds `CHECK` constraints for booleans, review
+  states and sync statuses.
 
 ```sql
 CREATE TABLE repositories (

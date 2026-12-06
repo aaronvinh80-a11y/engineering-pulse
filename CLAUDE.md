@@ -83,6 +83,8 @@ sync design, schema, LLM design, test strategy and phased plan.
   has been persisted successfully. Failed or interrupted syncs never advance them.
 - Never return incomplete data as complete: uncovered history → 409; trailing gaps → explicit
   `coverage.complete = false` and a warning.
+- Store timestamps only through `toIsoTimestamp` (format `YYYY-MM-DDTHH:mm:ss.sssZ`, enforced
+  by database checks); never write raw GitHub timestamp strings.
 - Never invent missing values: reject records missing required timestamps and count them; exclude
   negative durations and count them.
 - Respect GitHub rate limits; use timeouts, bounded retries and conditional requests (ETags).
