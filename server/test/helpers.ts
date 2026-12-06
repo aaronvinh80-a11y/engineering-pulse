@@ -13,6 +13,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     host: '127.0.0.1',
     port: 0,
     logLevel: 'info',
+    databasePath: ':memory:',
     githubToken: TEST_SECRETS.githubToken,
     anthropicApiKey: TEST_SECRETS.anthropicApiKey,
     apiKey: TEST_SECRETS.apiKey,

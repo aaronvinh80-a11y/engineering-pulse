@@ -25,6 +25,7 @@ describe('loadConfig', () => {
       host: '127.0.0.1',
       port: 3000,
       logLevel: 'info',
+      databasePath: 'data/engineering-pulse.db',
       githubToken: TEST_SECRETS.githubToken,
       anthropicApiKey: TEST_SECRETS.anthropicApiKey,
       apiKey: TEST_SECRETS.apiKey,

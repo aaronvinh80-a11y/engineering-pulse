@@ -1,11 +1,23 @@
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
+import { openDatabase } from './db/connection.js';
+import { migrate } from './db/migrate.js';
+import { SyncRunStore } from './db/sync-run-store.js';
+import { toIsoTimestamp } from './time.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
-  const app = buildApp({ config });
+  const db = openDatabase(config.databasePath);
+  const appliedMigrations = migrate(db);
+  const interruptedSyncs = new SyncRunStore(db).failInterruptedRuns(toIsoTimestamp(new Date()));
+
+  const app = buildApp({ config, db });
+  app.log.info({ appliedMigrations, interruptedSyncs }, 'database ready');
+  app.addHook('onClose', () => {
+    db.close();
+  });
 
   let shuttingDown = false;
   const shutdown = (signal: NodeJS.Signals): void => {

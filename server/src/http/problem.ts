@@ -4,6 +4,22 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 
+/**
+ * Throw from a route to answer with a problem+json response. The central error handler
+ * renders it, so routes keep their typed success return values.
+ */
+export class HttpProblem extends Error {
+  override readonly name = 'HttpProblem';
+
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly detail?: string,
+  ) {
+    super(detail ?? code);
+  }
+}
+
 interface ProblemInput {
   readonly status: number;
   readonly code: string;

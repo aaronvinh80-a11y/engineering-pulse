@@ -5,6 +5,9 @@ import { z } from 'zod';
 import { buildApp } from '../src/app.js';
 import type { ZodTypeProvider } from '../src/http/zod.js';
 import { loggerOptions } from '../src/logger.js';
+import { IN_MEMORY, openDatabase } from '../src/db/connection.js';
+import { LATEST_SCHEMA_VERSION } from '../src/db/migrate.js';
+import { migratedDb } from './db-helpers.js';
 import { captureStream, TEST_SECRETS, testConfig } from './helpers.js';
 
 let app: FastifyInstance | undefined;
@@ -15,7 +18,7 @@ afterEach(async () => {
 });
 
 function quietApp(): FastifyInstance {
-  app = buildApp({ config: testConfig(), logger: false });
+  app = buildApp({ config: testConfig(), db: migratedDb(), logger: false });
   return app;
 }
 
@@ -31,6 +34,34 @@ describe('GET /healthz', () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toMatch(/^application\/json/);
     expect(response.json()).toEqual({ status: 'ok' });
+  });
+});
+
+describe('GET /readyz', () => {
+  it('returns 200 when the database is migrated', async () => {
+    const server = quietApp();
+    const response = await server.inject({ method: 'GET', url: '/readyz' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: 'ready', schemaVersion: LATEST_SCHEMA_VERSION });
+  });
+
+  it('returns 503 when the database is not migrated', async () => {
+    app = buildApp({ config: testConfig(), db: openDatabase(IN_MEMORY), logger: false });
+    const response = await app.inject({ method: 'GET', url: '/readyz' });
+    expect(response.statusCode).toBe(503);
+    expect(expectProblem(response)).toMatchObject({ code: 'NOT_READY' });
+  });
+
+  it('returns 503 when the database is unavailable', async () => {
+    const db = migratedDb();
+    db.close();
+    app = buildApp({ config: testConfig(), db, logger: false });
+    const response = await app.inject({ method: 'GET', url: '/readyz' });
+    expect(response.statusCode).toBe(503);
+    expect(expectProblem(response)).toMatchObject({
+      code: 'NOT_READY',
+      detail: 'Database unavailable',
+    });
   });
 });
 
@@ -169,6 +200,7 @@ describe('logging', () => {
     const capture = captureStream();
     app = buildApp({
       config: testConfig(),
+      db: migratedDb(),
       logger: { ...loggerOptions('info'), stream: capture.stream },
     });
     app.log.info(
@@ -196,6 +228,7 @@ describe('logging', () => {
     const capture = captureStream();
     app = buildApp({
       config: testConfig(),
+      db: migratedDb(),
       logger: { ...loggerOptions('info'), stream: capture.stream },
     });
     await app.inject({ method: 'GET', url: '/nope', headers: { 'x-request-id': 'log-trace-7' } });

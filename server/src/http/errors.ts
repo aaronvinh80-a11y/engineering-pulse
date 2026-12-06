@@ -1,6 +1,6 @@
 import type { ValidationIssue } from '@engineering-pulse/shared';
 import type { FastifyError, FastifyInstance } from 'fastify';
-import { sendProblem } from './problem.js';
+import { HttpProblem, sendProblem } from './problem.js';
 import { RequestValidationError } from './zod.js';
 
 const CODE_BY_STATUS: Readonly<Record<number, string>> = {
@@ -30,8 +30,17 @@ function toValidationIssues(error: RequestValidationError): ValidationIssue[] {
   }));
 }
 
+type HandledError = FastifyError | RequestValidationError | HttpProblem;
+
 export function registerErrorHandlers(app: FastifyInstance): void {
-  app.setErrorHandler((error: FastifyError | RequestValidationError, request, reply) => {
+  app.setErrorHandler((error: HandledError, request, reply) => {
+    if (error instanceof HttpProblem) {
+      return sendProblem(request, reply, {
+        status: error.status,
+        code: error.code,
+        ...(error.detail === undefined ? {} : { detail: error.detail }),
+      });
+    }
     if (error instanceof RequestValidationError) {
       return sendProblem(request, reply, {
         status: 400,

@@ -11,6 +11,7 @@ const EnvSchema = z.object({
   HOST: z.string().trim().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  DATABASE_PATH: z.string().trim().min(1).default('data/engineering-pulse.db'),
   GITHUB_TOKEN: z.string().trim().min(1, 'is required'),
   ANTHROPIC_API_KEY: optionalSecret,
   API_KEY: optionalSecret,
@@ -21,6 +22,7 @@ export interface Config {
   readonly host: string;
   readonly port: number;
   readonly logLevel: string;
+  readonly databasePath: string;
   readonly githubToken: string;
   readonly anthropicApiKey: string | undefined;
   readonly apiKey: string | undefined;
@@ -48,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     host: parsed.HOST,
     port: parsed.PORT,
     logLevel: parsed.LOG_LEVEL,
+    databasePath: parsed.DATABASE_PATH,
     githubToken: parsed.GITHUB_TOKEN,
     anthropicApiKey: parsed.ANTHROPIC_API_KEY,
     apiKey: parsed.API_KEY,
