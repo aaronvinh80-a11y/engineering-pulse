@@ -15,6 +15,7 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     logLevel: 'info',
     databasePath: ':memory:',
     githubToken: TEST_SECRETS.githubToken,
+    githubRepoAllowlist: undefined,
     anthropicApiKey: TEST_SECRETS.anthropicApiKey,
     apiKey: TEST_SECRETS.apiKey,
     ...overrides,

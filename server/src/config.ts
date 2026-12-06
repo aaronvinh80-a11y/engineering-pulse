@@ -13,6 +13,23 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   DATABASE_PATH: z.string().trim().min(1).default('data/engineering-pulse.db'),
   GITHUB_TOKEN: z.string().trim().min(1, 'is required'),
+  GITHUB_REPO_ALLOWLIST: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) =>
+      value === undefined || value === ''
+        ? undefined
+        : value
+            .split(',')
+            .map((name) => name.trim().toLowerCase())
+            .filter((name) => name !== ''),
+    )
+    .refine(
+      (names) =>
+        names === undefined || names.every((name) => /^[a-z0-9-]+\/[a-z0-9._-]+$/.test(name)),
+      'must be a comma-separated list of owner/repo names',
+    ),
   ANTHROPIC_API_KEY: optionalSecret,
   API_KEY: optionalSecret,
 });
@@ -24,6 +41,7 @@ export interface Config {
   readonly logLevel: string;
   readonly databasePath: string;
   readonly githubToken: string;
+  readonly githubRepoAllowlist: readonly string[] | undefined;
   readonly anthropicApiKey: string | undefined;
   readonly apiKey: string | undefined;
 }
@@ -52,6 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     logLevel: parsed.LOG_LEVEL,
     databasePath: parsed.DATABASE_PATH,
     githubToken: parsed.GITHUB_TOKEN,
+    githubRepoAllowlist: parsed.GITHUB_REPO_ALLOWLIST,
     anthropicApiKey: parsed.ANTHROPIC_API_KEY,
     apiKey: parsed.API_KEY,
   };

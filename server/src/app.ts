@@ -1,11 +1,16 @@
 import type { Database } from 'better-sqlite3';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Config } from './config.js';
+import { GitHubStore } from './db/github-store.js';
+import { SyncRunStore } from './db/sync-run-store.js';
+import { GitHubClient } from './github/client.js';
+import { SyncService } from './github/sync.js';
 import { registerErrorHandlers } from './http/errors.js';
 import { generateRequestId, REQUEST_ID_HEADER } from './http/request-id.js';
 import { jsonSerializerCompiler, zodValidatorCompiler } from './http/zod.js';
 import { loggerOptions } from './logger.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerSyncRoutes } from './routes/syncs.js';
 
 const BODY_LIMIT_BYTES = 64 * 1024;
 
@@ -14,9 +19,11 @@ export interface BuildAppOptions {
   readonly db: Database;
   /** Overrides the logger, e.g. `false` or a stream-backed logger in tests. */
   readonly logger?: FastifyServerOptions['logger'];
+  /** Overrides the HTTP client used for GitHub (tests pass a fake). */
+  readonly fetch?: typeof fetch;
 }
 
-export function buildApp({ config, db, logger }: BuildAppOptions): FastifyInstance {
+export function buildApp({ config, db, logger, fetch }: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: logger ?? loggerOptions(config.logLevel),
     genReqId: generateRequestId,
@@ -32,7 +39,21 @@ export function buildApp({ config, db, logger }: BuildAppOptions): FastifyInstan
   });
   registerErrorHandlers(app);
 
+  const syncs = new SyncService({
+    github: new GitHubStore(db),
+    runs: new SyncRunStore(db),
+    createClient: () =>
+      new GitHubClient({ token: config.githubToken, ...(fetch === undefined ? {} : { fetch }) }),
+    logger: app.log,
+  });
+  app.addHook('onClose', () => syncs.shutdown());
+
   registerHealthRoutes(app, db);
+  registerSyncRoutes(app, {
+    syncs,
+    apiKey: config.apiKey,
+    allowlist: config.githubRepoAllowlist,
+  });
 
   return app;
 }

@@ -27,6 +27,7 @@ describe('loadConfig', () => {
       logLevel: 'info',
       databasePath: 'data/engineering-pulse.db',
       githubToken: TEST_SECRETS.githubToken,
+      githubRepoAllowlist: undefined,
       anthropicApiKey: TEST_SECRETS.anthropicApiKey,
       apiKey: TEST_SECRETS.apiKey,
     });
