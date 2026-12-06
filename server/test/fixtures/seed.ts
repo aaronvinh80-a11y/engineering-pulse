@@ -2,6 +2,7 @@ import type { Database } from 'better-sqlite3';
 import { GitHubStore } from '../../src/db/github-store.js';
 import { SyncRunStore } from '../../src/db/sync-run-store.js';
 import { toIsoTimestamp } from '../../src/time.js';
+import type { Dataset } from '../../src/metrics/types.js';
 import { REPO } from '../db-helpers.js';
 import { issues, pullRequests } from './metrics-fixture.js';
 
@@ -10,6 +11,14 @@ const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
 
 /** Writes the worksheet dataset through the real stores, as a sync would. */
 export function seedWorksheet(db: Database): void {
+  seedDataset(db, { pullRequests, issues });
+}
+
+/** Writes any in-memory dataset through the real stores, as a sync would. */
+export function seedDataset(
+  db: Database,
+  { pullRequests, issues }: Pick<Dataset, 'pullRequests' | 'issues'>,
+): void {
   const store = new GitHubStore(db);
   store.upsertRepository(REPO);
   store.upsertPullRequests(

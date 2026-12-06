@@ -45,7 +45,8 @@ const toPeriodResponse = (period: Period, partial: boolean): PeriodResponse => (
   partial,
 });
 
-interface AnalyticsContext {
+export interface AnalyticsContext {
+  readonly repoId: number;
   readonly period: Period;
   /** Loads the bot-filtered dataset and fills in the meta that depends on it. */
   load(): { readonly dataset: Dataset; readonly meta: AnalyticsMeta };
@@ -57,7 +58,7 @@ interface AnalyticsContext {
  * sync runs); 409 if the data needed starts before the synced history; `complete: false` with a
  * warning when the period ends after the last successful sync started.
  */
-function resolveContext(
+export function resolveContext(
   options: AnalyticsRouteOptions,
   params: { owner: string; repo: string },
   query: { from?: string | undefined; to?: string | undefined; includeBots: boolean },
@@ -116,6 +117,7 @@ function resolveContext(
   }
 
   return {
+    repoId: repo.id,
     period,
     load() {
       const raw = options.analytics.loadDataset(

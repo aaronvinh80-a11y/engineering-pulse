@@ -3,15 +3,19 @@ import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions
 import type { Config } from './config.js';
 import { AnalyticsStore } from './db/analytics-store.js';
 import { GitHubStore } from './db/github-store.js';
+import { InsightStore } from './db/insight-store.js';
 import { SyncRunStore } from './db/sync-run-store.js';
 import { GitHubClient } from './github/client.js';
 import { SyncService } from './github/sync.js';
 import { registerErrorHandlers } from './http/errors.js';
 import { generateRequestId, REQUEST_ID_HEADER } from './http/request-id.js';
 import { jsonSerializerCompiler, zodValidatorCompiler } from './http/zod.js';
+import { AnthropicInsightModel, type InsightModel } from './insights/llm.js';
+import { InsightService } from './insights/service.js';
 import { loggerOptions } from './logger.js';
 import { registerAnalyticsRoutes } from './routes/analytics.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerInsightRoutes } from './routes/insights.js';
 import { registerSyncRoutes } from './routes/syncs.js';
 
 const BODY_LIMIT_BYTES = 64 * 1024;
@@ -25,6 +29,18 @@ export interface BuildAppOptions {
   readonly fetch?: typeof fetch;
   /** Overrides the clock (tests pin "today" for period defaults). */
   readonly now?: () => Date;
+  /** Overrides the model used for insights (tests pass a fake; `null` means not configured). */
+  readonly insightModel?: InsightModel | null;
+}
+
+function defaultInsightModel(config: Config): InsightModel | null {
+  return config.anthropicApiKey === undefined
+    ? null
+    : new AnthropicInsightModel(
+        config.anthropicApiKey,
+        config.anthropicModel,
+        config.anthropicEffort,
+      );
 }
 
 export function buildApp({
@@ -33,6 +49,7 @@ export function buildApp({
   logger,
   fetch,
   now = () => new Date(),
+  insightModel = defaultInsightModel(config),
 }: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: logger ?? loggerOptions(config.logLevel),
@@ -67,7 +84,16 @@ export function buildApp({
     apiKey: config.apiKey,
     allowlist: config.githubRepoAllowlist,
   });
-  registerAnalyticsRoutes(app, { github, runs, analytics: new AnalyticsStore(db), now });
+  const analyticsOptions = { github, runs, analytics: new AnalyticsStore(db), now };
+  registerAnalyticsRoutes(app, analyticsOptions);
+  registerInsightRoutes(app, {
+    ...analyticsOptions,
+    apiKey: config.apiKey,
+    insights:
+      insightModel === null
+        ? undefined
+        : new InsightService({ store: new InsightStore(db), model: insightModel, now }),
+  });
 
   return app;
 }
