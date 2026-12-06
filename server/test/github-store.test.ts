@@ -199,6 +199,41 @@ describe('comments', () => {
   });
 });
 
+describe('prNumbersReviewedBeforeMerge', () => {
+  it('counts human, non-author reviews, and for merged PRs only those before the merge', () => {
+    const merged = ts('2026-11-03T00:00:00Z');
+    store.upsertPullRequests([
+      pr({ number: 1 }), // open, reviewed by bob
+      pr({ number: 2, mergedAt: merged, closedAt: merged }), // reviewed before merge
+      pr({ number: 3, mergedAt: merged, closedAt: merged }), // reviewed only after merge
+      pr({ number: 4 }), // reviewed only by a bot
+      pr({ number: 5 }), // reviewed only by its author
+    ]);
+    const fetched = { at: ts('2026-11-05T00:00:00Z'), etag: null };
+    store.replaceReviews(REPO.id, 1, [review({ id: 1 })], fetched);
+    store.replaceReviews(
+      REPO.id,
+      2,
+      [review({ id: 2, submittedAt: ts('2026-11-02T00:00:00Z') })],
+      fetched,
+    );
+    store.replaceReviews(
+      REPO.id,
+      3,
+      [review({ id: 3, submittedAt: ts('2026-11-04T00:00:00Z') })],
+      fetched,
+    );
+    store.replaceReviews(
+      REPO.id,
+      4,
+      [review({ id: 4, reviewerLogin: 'ci[bot]', reviewerIsBot: true })],
+      fetched,
+    );
+    store.replaceReviews(REPO.id, 5, [review({ id: 5, reviewerLogin: 'alice' })], fetched);
+    expect([...store.prNumbersReviewedBeforeMerge(REPO.id)].sort()).toEqual([1, 2]);
+  });
+});
+
 describe('issues', () => {
   it('deduplicates and ignores older data', () => {
     store.upsertIssues([issue({ number: 5 }), issue({ number: 5 })]);

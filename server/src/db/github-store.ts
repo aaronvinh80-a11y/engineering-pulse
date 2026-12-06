@@ -161,11 +161,14 @@ export class GitHubStore {
              reviews_etag AS reviewsEtag, comments_synced_at AS commentsSyncedAt
       FROM pull_requests WHERE repo_id = ? ORDER BY number`);
     // A qualifying review: submitted by a human who is not the PR author (see PLAN.md §4).
+    // For merged PRs only reviews before the merge count: a review left after merging did not
+    // gate the merge, so such a PR still needs its comments to be classified.
     this.reviewedPrsStmt = db.prepare(`
       SELECT DISTINCT r.pr_number AS number
       FROM pr_reviews r
       JOIN pull_requests p ON p.repo_id = r.repo_id AND p.number = r.pr_number
-      WHERE r.repo_id = ? AND r.reviewer_is_bot = 0 AND r.reviewer_login <> p.author_login`);
+      WHERE r.repo_id = ? AND r.reviewer_is_bot = 0 AND r.reviewer_login <> p.author_login
+        AND (p.merged_at IS NULL OR r.submitted_at < p.merged_at)`);
   }
 
   upsertRepository(repo: RepositoryRecord): void {
@@ -249,8 +252,11 @@ export class GitHubStore {
     })();
   }
 
-  /** Numbers of PRs with at least one qualifying (human, non-author) review. */
-  prNumbersWithQualifyingReview(repoId: number): Set<number> {
+  /**
+   * Numbers of PRs with at least one qualifying (human, non-author) review; for merged PRs,
+   * one submitted before the merge.
+   */
+  prNumbersReviewedBeforeMerge(repoId: number): Set<number> {
     const rows = this.reviewedPrsStmt.all(repoId) as { number: number }[];
     return new Set(rows.map((row) => row.number));
   }

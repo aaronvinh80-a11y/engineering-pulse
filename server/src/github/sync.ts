@@ -273,11 +273,11 @@ export class SyncService {
   }
 
   /**
-   * Conversation comments are fetched only for merged PRs with no qualifying review, to tell
-   * "commented only" apart from "no human feedback at all" (PLAN.md §4).
+   * Conversation comments are fetched only for merged PRs with no qualifying review before the
+   * merge, to tell "commented only" apart from "no human feedback at all" (PLAN.md §4).
    */
   private async syncPullRequestComments(ctx: RunContext): Promise<void> {
-    const reviewed = this.options.github.prNumbersWithQualifyingReview(ctx.repo.id);
+    const reviewed = this.options.github.prNumbersReviewedBeforeMerge(ctx.repo.id);
     const pending = this.options.github
       .pullRequestSyncStates(ctx.repo.id)
       .filter(
