@@ -1,4 +1,9 @@
 {
   "files": [],
-  "references": [{ "path": "./shared" }, { "path": "./server" }, { "path": "./server/test" }]
+  "references": [
+    { "path": "./shared" },
+    { "path": "./server" },
+    { "path": "./server/test" },
+    { "path": "./server/scripts" }
+  ]
 }

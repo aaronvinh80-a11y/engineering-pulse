@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "emitDeclarationOnly": false,
+    "tsBuildInfoFile": "../dist/.scripts.tsbuildinfo"
+  },
+  "include": ["."],
+  "references": [{ "path": ".." }, { "path": "../../shared" }]
+}
