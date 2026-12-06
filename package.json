@@ -22,6 +22,7 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "verify": "npm run verify -w server --",
+    "eval:llm": "npm run eval:llm -w server --",
     "check": "npm run lint && npm run format:check && npm run typecheck && npm test && npm run build"
   },
   "devDependencies": {

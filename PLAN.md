@@ -867,17 +867,19 @@ code on unexplained mismatches.
 
 ### LLM evaluation harness
 
-`server/eval/cases/*.json`: each case is a fact sheet plus expectations.
+`server/eval/cases.ts`: each case is a synthetic dataset built in code plus expectations; the
+fact sheet is built from it by the same code the endpoint uses.
 
-- **Mocked (CI):** canned model outputs that must be rejected or capped — hallucinated fact ID,
-  wrong `claimedValue`, digits in prose, unknown PR number, missing alternative explanation, wrong
-  direction, confidence above a cap.
-- **Live (`npm run eval:llm`):** cases for a clear bottleneck, insufficient data, contradictory
-  signals (e.g. throughput up while cycle time also up), and no notable change. Scores per case:
+- **Mocked (CI, `server/test/insight-validate.test.ts`):** canned model outputs that must be
+  rejected or capped — hallucinated fact ID, wrong `claimedValue`, digits in prose, unknown PR
+  number, missing alternative explanation, wrong direction, confidence above a cap.
+- **Live (`npm run eval:llm`):** cases for a clear review bottleneck, a period too quiet to
+  analyse (answered by the server), sparse low-sample signals, contradictory signals (throughput
+  and cycle time up while time to first review falls), and no change. Scores per case:
   schema-valid, citations valid, numeric claims valid, correct `insufficient_data` behaviour,
-  hedged confidence on contradictory cases, causal-language count in observations. Results are
-  written to `server/eval/results/` (git-ignored) with model, effort and versions. Numbers are
-  quoted in docs only from an actual run.
+  confidence within the case's ceiling, causal-language count in all prose, tokens and
+  latency. Results are written to `server/eval/results/` (git-ignored) with model, effort and
+  versions. Numbers are quoted in docs only from an actual run.
 
 ---
 
