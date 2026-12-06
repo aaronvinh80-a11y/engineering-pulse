@@ -1,4 +1,5 @@
 import { sql as initialSchema } from './001_initial_schema.js';
+import { sql as syncRunsByRepo } from './002_sync_runs_by_repo.js';
 
 export interface Migration {
   readonly version: number;
@@ -12,4 +13,5 @@ export interface Migration {
  */
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial_schema', sql: initialSchema },
+  { version: 2, name: 'sync_runs_by_repo', sql: syncRunsByRepo },
 ];

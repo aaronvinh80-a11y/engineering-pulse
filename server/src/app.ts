@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Config } from './config.js';
+import { AnalyticsStore } from './db/analytics-store.js';
 import { GitHubStore } from './db/github-store.js';
 import { SyncRunStore } from './db/sync-run-store.js';
 import { GitHubClient } from './github/client.js';
@@ -9,6 +10,7 @@ import { registerErrorHandlers } from './http/errors.js';
 import { generateRequestId, REQUEST_ID_HEADER } from './http/request-id.js';
 import { jsonSerializerCompiler, zodValidatorCompiler } from './http/zod.js';
 import { loggerOptions } from './logger.js';
+import { registerAnalyticsRoutes } from './routes/analytics.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerSyncRoutes } from './routes/syncs.js';
 
@@ -21,9 +23,17 @@ export interface BuildAppOptions {
   readonly logger?: FastifyServerOptions['logger'];
   /** Overrides the HTTP client used for GitHub (tests pass a fake). */
   readonly fetch?: typeof fetch;
+  /** Overrides the clock (tests pin "today" for period defaults). */
+  readonly now?: () => Date;
 }
 
-export function buildApp({ config, db, logger, fetch }: BuildAppOptions): FastifyInstance {
+export function buildApp({
+  config,
+  db,
+  logger,
+  fetch,
+  now = () => new Date(),
+}: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: logger ?? loggerOptions(config.logLevel),
     genReqId: generateRequestId,
@@ -39,12 +49,15 @@ export function buildApp({ config, db, logger, fetch }: BuildAppOptions): Fastif
   });
   registerErrorHandlers(app);
 
+  const github = new GitHubStore(db);
+  const runs = new SyncRunStore(db);
   const syncs = new SyncService({
-    github: new GitHubStore(db),
-    runs: new SyncRunStore(db),
+    github,
+    runs,
     createClient: () =>
       new GitHubClient({ token: config.githubToken, ...(fetch === undefined ? {} : { fetch }) }),
     logger: app.log,
+    now,
   });
   app.addHook('onClose', () => syncs.shutdown());
 
@@ -54,6 +67,7 @@ export function buildApp({ config, db, logger, fetch }: BuildAppOptions): Fastif
     apiKey: config.apiKey,
     allowlist: config.githubRepoAllowlist,
   });
+  registerAnalyticsRoutes(app, { github, runs, analytics: new AnalyticsStore(db), now });
 
   return app;
 }

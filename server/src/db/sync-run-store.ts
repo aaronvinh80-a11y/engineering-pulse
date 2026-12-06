@@ -49,6 +49,7 @@ export class SyncRunStore {
   private readonly insertStmt: Statement;
   private readonly getStmt: Statement;
   private readonly findRunningStmt: Statement;
+  private readonly latestStmt: Statement;
   private readonly setStageStmt: Statement;
   private readonly failStmt: Statement;
   private readonly succeedStmt: Statement;
@@ -62,6 +63,9 @@ export class SyncRunStore {
     this.getStmt = db.prepare(`${SELECT_RUN} WHERE id = ?`);
     this.findRunningStmt = db.prepare(
       `${SELECT_RUN} WHERE repo_full_name = ? AND status = 'running'`,
+    );
+    this.latestStmt = db.prepare(
+      `${SELECT_RUN} WHERE repo_full_name = ? ORDER BY started_at DESC LIMIT 1`,
     );
     this.setStageStmt = db.prepare(
       `UPDATE sync_runs SET stage = ?, stats_json = ? WHERE id = ? AND status = 'running'`,
@@ -103,6 +107,12 @@ export class SyncRunStore {
 
   findRunning(repoFullName: string): SyncRun | undefined {
     const row = this.findRunningStmt.get(repoFullName) as SyncRunRow | undefined;
+    return row === undefined ? undefined : toSyncRun(row);
+  }
+
+  /** The most recently started run for a repository, whatever its status. */
+  latest(repoFullName: string): SyncRun | undefined {
+    const row = this.latestStmt.get(repoFullName) as SyncRunRow | undefined;
     return row === undefined ? undefined : toSyncRun(row);
   }
 
