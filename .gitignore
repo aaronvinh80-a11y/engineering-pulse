@@ -1,0 +1,46 @@
+cat > .gitignore <<'EOF'
+# Dependencies
+node_modules/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Build output
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+
+# Database
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Logs
+*.log
+logs/
+
+# OS and IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Claude local settings
+.claude/settings.local.json
+
+# Private assessment materials
+*.pdf
+INTERVIEW_PREP.md
+
+# Temporary files
+tmp/
+.cache/
+EOF
