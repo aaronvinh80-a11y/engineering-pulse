@@ -119,7 +119,7 @@ web/src/           Vite + React + Tailwind + Recharts dashboard
 | Fastify | Schema-first, fast, helmet/rate-limit/static plugins, `inject()` for tests | — |
 | better-sqlite3 | Mature, fast, prepared statements, simple synchronous API | Synchronous calls block the event loop; acceptable because queries are indexed and range-bounded. Native module: Docker build must match the platform. `node:sqlite` is still experimental on Node 22. |
 | Native `fetch` | No HTTP dependency | ~150 lines of pagination/retry/ETag code we own and test |
-| `@anthropic-ai/sdk`, `messages.parse` + `zodOutputFormat` | Schema-constrained JSON, typed result, Zod validation | Some JSON Schema constraints (e.g. numeric bounds) are not enforced by the API, so the server validates again with Zod |
+| `@anthropic-ai/sdk`, `messages.create` + `zodOutputFormat` | Schema-constrained JSON; the server parses and validates it with Zod itself | Some JSON Schema constraints (e.g. numeric bounds) are not enforced by the API, so the server validates again with Zod |
 | Vitest, pino | TS-native tests; structured logs with redaction | — |
 
 ---
@@ -618,7 +618,8 @@ CREATE TABLE insights (
 ## 7. LLM insight design
 
 Pipeline: metrics for W and P → **fact sheet** → deterministic sufficiency check → prompt →
-Claude (`messages.parse`, Zod output format) → **validation** → **rendering** → cache → response.
+Claude (`messages.create` with a Zod output format) → **validation** → **rendering** → cache →
+response.
 
 ### 7.1 Model configuration
 
@@ -628,39 +629,42 @@ Claude (`messages.parse`, Zod output format) → **validation** → **rendering*
 - `ANTHROPIC_EFFORT` default `medium`, set explicitly; the eval harness (§9) is used to decide
   whether `high` is worth the extra latency and cost.
 - Adaptive thinking (the model's default) lets it reason over the facts before answering.
-- **No automatic model fallback.** A refusal returns 502 `LLM_REFUSED`.
+- **No automatic model fallback.** A refusal returns 502 `LLM_REFUSED`. Anthropic's SDK guidance
+  suggests server-side refusal fallbacks by default; they are deliberately not configured, so the
+  model named in the response is always the configured one.
 - Sonnet 5.5 does not accept non-default `temperature`, so output is not deterministic.
   Reproducibility comes from caching validated output per snapshot and from versioned eval runs,
   not from sampling settings.
-- Timeout 60 s; SDK retries 2 (429, 5xx, connection errors); `max_tokens` 8,000.
+- Timeout 60 s; SDK retries 2 (429, 5xx, connection errors); `max_tokens` 16,000 (thinking
+  counts towards it; see §7.11).
 
 ### 7.2 Fact sheet
 
 A flat list of scalar facts built only from the deterministic metrics:
-`{ id, label, value, unit, precision, n?, lowSample? }`, e.g. `pr.cycleTimeHours.p50.current`,
-`pr.cycleTimeHours.p50.previous`, `pr.cycleTimeHours.p50.deltaPct`, `reviews.topReviewerShare`.
+`{ id, label, value, unit, n?, lowSample? }` (precision follows from the unit), e.g.
+`pr.cycleTimeHours.p50.current`, `pr.cycleTimeHours.p50.previous`,
+`pr.cycleTimeHours.p50.deltaPct`, `reviews.topReviewerShare`.
 Values are rounded to `precision` before they go into the sheet. It also includes:
 
-- derived facts the model may want but must not compute itself (ratios such as XL vs S median
-  cycle time; shares; deltas);
-- a short list of notable PRs by number (slowest cycle time, largest, longest waiting) with
-  numeric fields only;
+- derived facts the model may want but must not compute itself (shares; deltas; relative
+  changes);
+- a short list of notable PRs by number (the three slowest merged, three largest merged and three
+  longest waiting for a first review) with numeric fields only;
 - coverage flags (`coverage.complete`, `period.partial`) and data-quality counts.
 
 `factsVersion` changes whenever metric definitions change.
 
 ### 7.3 Untrusted text stays out
 
-Only numbers, enum values, PR numbers and GitHub logins go into the prompt. Logins must match
-`^[A-Za-z0-9-]{1,39}(\[bot\])?$` or are replaced by a stable pseudonym. PR titles, bodies, comments
-and commit messages are never stored or sent. Trade-off: less qualitative context, far smaller
-prompt-injection surface. All output is rendered as text.
+Only numbers, fact ids and PR numbers go into the prompt; no logins (see §7.11). PR titles,
+bodies, comments and commit messages are never stored or sent. Trade-off: less qualitative
+context, far smaller prompt-injection surface. All output is rendered as text.
 
 ### 7.4 Output schema (versioned, `outputSchema` v1)
 
 ```
 status: "ok" | "insufficient_data"
-insufficientDataReason?: string
+insufficientDataReason: string | null
 summary: string                                   // ≤ 3 sentences, placeholders for numbers
 observations[]: { text, direction: increased|decreased|flat|n/a, factIds[] }      // facts only
 hypotheses[]: {
@@ -668,7 +672,7 @@ hypotheses[]: {
   supportingEvidence[]:   { factId, claimedValue },
   contradictingEvidence[]:{ factId, claimedValue },
   alternativeExplanations[] (≥1),
-  confidence: { level: low|medium|high, score: 0..1 },
+  confidenceScore: 0..1,                          // server derives the level (§7.7)
   rationale, howToVerify
 }
 caveats[]: string
@@ -711,8 +715,8 @@ too weak or contradictory; that is a valid answer, not an error.
 ### 7.7 Confidence
 
 Confidence is a **heuristic rating of evidence strength**, not a calibrated probability. The
-response says so, and the UI labels it "evidence strength". The model proposes a level and score
-using a rubric in the prompt; the server then applies deterministic caps:
+response says so, and the UI labels it "evidence strength". The model proposes a score using a
+rubric in the prompt; the server then applies deterministic caps and derives the level:
 
 | Cap | Rule | Rationale |
 |---|---|---|
@@ -744,6 +748,35 @@ template or "AI-looking" text for a failed call; deterministic endpoints keep wo
 
 Per call: model, effort, versions, input/output tokens, latency, cache hit, validation outcome
 and retry count. Never prompt text, model output text or keys.
+
+### 7.11 Implementation decisions (Phase 4)
+
+- **`messages.create` instead of `messages.parse`.** `parse` throws when the output fails its Zod
+  schema, which would skip the one corrective retry of §7.5. The server sends the same Zod output
+  format (`zodOutputFormat`) and then parses the JSON and runs every check itself, so a schema
+  failure is retried like any other validation failure.
+- **The retry** appends the assistant turn exactly as returned (thinking blocks included) and a
+  user turn listing the validation errors by path. Errors name fact ids, never content.
+- **The model proposes only `confidenceScore`.** The server derives the level from the score
+  (low ≤ 0.4 < medium ≤ 0.7 < high) after the caps, so level and score can never disagree.
+- **Direction** is checked against the first fact id of an observation: from its `deltaPct` when
+  present, otherwise from current vs previous; under 5 % change is `flat`. Facts without a
+  comparison (e.g. a notable PR's cycle time) must be `not_applicable`.
+- **Units.** Rates and shares are stated in percent, their changes in percentage points, so the
+  model never has to convert a fraction. Facts whose value is null are left out of the sheet.
+- **No logins in the prompt.** Leaderboard concentration is given as shares
+  (`reviews.topReviewerShare`, `top2ReviewerShare`); names add no evidence and are personal data.
+- **No derived ratios** such as XL vs S median cycle time: the per-bucket medians and their
+  changes are in the sheet, and every derived number is one more figure the model could misuse.
+- **Sufficiency check** counts merged PRs and qualifying reviews per period (§7.6); the answer
+  has `source: "sufficiency_check"` and no model or effort in its versions.
+- **`max_tokens` 16,000.** Adaptive thinking cannot be switched off on Sonnet 5.5 and counts
+  towards the limit; 8,000 risked cutting off the answer. A `max_tokens` stop is still a 502.
+- **Concurrent identical requests share one model call** (in-process map keyed by cache key).
+- **503 `LLM_NOT_CONFIGURED`** is returned whenever no key is set, before the coverage checks:
+  the endpoint cannot answer either way. The metric endpoints are unaffected.
+- **Eval cases are TypeScript generators** over synthetic datasets rather than JSON fact sheets,
+  so they stay valid when the fact sheet changes and exercise the real fact-sheet builder.
 
 ---
 

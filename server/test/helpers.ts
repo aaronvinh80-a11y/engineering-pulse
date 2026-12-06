@@ -17,6 +17,8 @@ export function testConfig(overrides: Partial<Config> = {}): Config {
     githubToken: TEST_SECRETS.githubToken,
     githubRepoAllowlist: undefined,
     anthropicApiKey: TEST_SECRETS.anthropicApiKey,
+    anthropicModel: 'claude-sonnet-5-5',
+    anthropicEffort: 'medium',
     apiKey: TEST_SECRETS.apiKey,
     ...overrides,
   };

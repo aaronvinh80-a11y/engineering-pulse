@@ -29,6 +29,8 @@ describe('loadConfig', () => {
       githubToken: TEST_SECRETS.githubToken,
       githubRepoAllowlist: undefined,
       anthropicApiKey: TEST_SECRETS.anthropicApiKey,
+      anthropicModel: 'claude-sonnet-5-5',
+      anthropicEffort: 'medium',
       apiKey: TEST_SECRETS.apiKey,
     });
   });
@@ -49,6 +51,18 @@ describe('loadConfig', () => {
     const config = loadConfig({ GITHUB_TOKEN: TEST_SECRETS.githubToken, ANTHROPIC_API_KEY: '' });
     expect(config.anthropicApiKey).toBeUndefined();
     expect(config.apiKey).toBeUndefined();
+  });
+
+  it('accepts a model and effort, and rejects an unknown effort', () => {
+    const config = loadConfig({
+      ...validEnv,
+      ANTHROPIC_MODEL: 'claude-opus-5-5',
+      ANTHROPIC_EFFORT: 'high',
+    });
+    expect(config).toMatchObject({ anthropicModel: 'claude-opus-5-5', anthropicEffort: 'high' });
+    expect(errorMessage(() => loadConfig({ ...validEnv, ANTHROPIC_EFFORT: 'extreme' }))).toContain(
+      'ANTHROPIC_EFFORT',
+    );
   });
 
   it('fails when GITHUB_TOKEN is missing, naming the variable', () => {

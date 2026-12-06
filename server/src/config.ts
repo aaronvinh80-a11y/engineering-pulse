@@ -6,6 +6,13 @@ const optionalSecret = z
   .transform((value) => (value === '' ? undefined : value))
   .optional();
 
+/** The model settings alone; also read by the live eval, which needs no GitHub token. */
+export const AnthropicEnvSchema = z.object({
+  ANTHROPIC_API_KEY: optionalSecret,
+  ANTHROPIC_MODEL: z.string().trim().min(1).default('claude-sonnet-5-5'),
+  ANTHROPIC_EFFORT: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
+});
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   HOST: z.string().trim().min(1).default('127.0.0.1'),
@@ -30,9 +37,11 @@ const EnvSchema = z.object({
         names === undefined || names.every((name) => /^[a-z0-9-]+\/[a-z0-9._-]+$/.test(name)),
       'must be a comma-separated list of owner/repo names',
     ),
-  ANTHROPIC_API_KEY: optionalSecret,
+  ...AnthropicEnvSchema.shape,
   API_KEY: optionalSecret,
 });
+
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export interface Config {
   readonly nodeEnv: 'development' | 'production' | 'test';
@@ -43,6 +52,8 @@ export interface Config {
   readonly githubToken: string;
   readonly githubRepoAllowlist: readonly string[] | undefined;
   readonly anthropicApiKey: string | undefined;
+  readonly anthropicModel: string;
+  readonly anthropicEffort: Effort;
   readonly apiKey: string | undefined;
 }
 
@@ -72,6 +83,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     githubToken: parsed.GITHUB_TOKEN,
     githubRepoAllowlist: parsed.GITHUB_REPO_ALLOWLIST,
     anthropicApiKey: parsed.ANTHROPIC_API_KEY,
+    anthropicModel: parsed.ANTHROPIC_MODEL,
+    anthropicEffort: parsed.ANTHROPIC_EFFORT,
     apiKey: parsed.API_KEY,
   };
 }

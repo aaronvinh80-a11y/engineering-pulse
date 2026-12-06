@@ -258,3 +258,87 @@ export const RepositoryListResponseSchema = z.object({
   repositories: z.array(RepositorySummarySchema),
 });
 export type RepositoryListResponse = z.infer<typeof RepositoryListResponseSchema>;
+
+// ---- Insights -------------------------------------------------------------------------------
+
+export const InsightQuerySchema = AnalyticsQuerySchema.extend({
+  /** Bypass the cache and call the model again (protected by API_KEY when set). */
+  refresh: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
+}).strict();
+
+export const InsightEvidenceSchema = z.object({
+  factId: z.string(),
+  label: z.string(),
+  value: z.number(),
+  unit: z.string(),
+  /** The value as shown in the text, e.g. `+12.5%` or `31.5 h`. */
+  display: z.string(),
+  n: z.number().int().nullable(),
+  lowSample: z.boolean(),
+});
+export type InsightEvidence = z.infer<typeof InsightEvidenceSchema>;
+
+export const InsightConfidenceSchema = z.object({
+  level: z.enum(['low', 'medium', 'high']),
+  score: z.number(),
+  capped: z.boolean(),
+  capReasons: z.array(
+    z.enum([
+      'LOW_SAMPLE',
+      'SINGLE_SUPPORTING_FACT',
+      'CONTRADICTING_EVIDENCE',
+      'INCOMPLETE_COVERAGE',
+    ]),
+  ),
+});
+
+export const InsightDataSchema = z.object({
+  status: z.enum(['ok', 'insufficient_data']),
+  /** `model` when Claude answered; `sufficiency_check` when the server decided without it. */
+  source: z.enum(['model', 'sufficiency_check']),
+  insufficientDataReason: z.string().nullable(),
+  summary: z.string().nullable(),
+  observations: z.array(
+    z.object({
+      text: z.string(),
+      direction: z.enum(['increased', 'decreased', 'flat', 'not_applicable']),
+      evidence: z.array(InsightEvidenceSchema),
+    }),
+  ),
+  hypotheses: z.array(
+    z.object({
+      statement: z.string(),
+      confidence: InsightConfidenceSchema,
+      rationale: z.string(),
+      supportingEvidence: z.array(InsightEvidenceSchema),
+      contradictingEvidence: z.array(InsightEvidenceSchema),
+      alternativeExplanations: z.array(z.string()),
+      howToVerify: z.string(),
+    }),
+  ),
+  /** Caveats written by the model. */
+  caveats: z.array(z.string()),
+  /** Caveats added by the server from coverage, sample sizes and data limitations. */
+  dataCaveats: z.array(z.string()),
+  /** Confidence is a heuristic evidence-strength rating, not a probability. */
+  confidenceNote: z.string(),
+  versions: z.object({
+    model: z.string().nullable(),
+    effort: z.string().nullable(),
+    prompt: z.string(),
+    outputSchema: z.string(),
+    facts: z.string(),
+  }),
+  generatedAt: z.string(),
+  cached: z.boolean(),
+});
+export type InsightData = z.infer<typeof InsightDataSchema>;
+
+export const InsightResponseSchema = z.object({
+  meta: AnalyticsMetaSchema,
+  data: InsightDataSchema,
+});
+export type InsightResponse = z.infer<typeof InsightResponseSchema>;

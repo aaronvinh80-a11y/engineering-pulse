@@ -5,6 +5,6 @@
     "emitDeclarationOnly": false,
     "tsBuildInfoFile": "../dist/.test.tsbuildinfo"
   },
-  "include": ["."],
+  "include": [".", "../eval/cases.ts"],
   "references": [{ "path": ".." }, { "path": "../../shared" }]
 }
