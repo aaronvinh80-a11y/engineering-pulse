@@ -1,7 +1,8 @@
-import type { TrendBucket } from '@engineering-pulse/shared';
+import { LOW_SAMPLE_N, type TrendBucket } from '@engineering-pulse/shared';
 import { useState } from 'react';
 import {
   CartesianGrid,
+  type DotItemDotProps,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -19,6 +20,8 @@ export interface Series {
   readonly color: string;
   /** `null` when the week had nothing to measure: drawn as a gap, never as zero. */
   readonly value: (bucket: TrendBucket) => number | null;
+  /** For a median: how many values it rests on. Weeks below LOW_SAMPLE_N are marked. */
+  readonly n?: (bucket: TrendBucket) => number;
 }
 
 interface Row {
@@ -29,6 +32,16 @@ interface Row {
 
 const weekLabel = (bucket: TrendBucket) =>
   `Week of ${shortDay(bucket.from)}${bucket.partial ? ` (partial, ${bucket.days} days)` : ''}`;
+
+/** True when the week's value for `series` is a median over too few values to trust. */
+const lowSample = (series: Series, bucket: TrendBucket): boolean =>
+  series.n !== undefined && series.value(bucket) !== null && series.n(bucket) < LOW_SAMPLE_N;
+
+/** "(n = 4, small sample)" for a median series; nothing for counts. */
+function sampleNote(series: Series, bucket: TrendBucket): string {
+  if (series.n === undefined || series.value(bucket) === null) return '';
+  return ` (n = ${String(series.n(bucket))}${lowSample(series, bucket) ? ', small sample' : ''})`;
+}
 
 function LineKey({ color }: { color: string }) {
   return (
@@ -76,7 +89,10 @@ export function TrendChart({
               <span className="font-semibold tabular-nums">
                 {value === null ? 'no data' : format(value)}
               </span>
-              <span className="text-ink-2">{s.label}</span>
+              <span className="text-ink-2">
+                {s.label}
+                {sampleNote(s, row.bucket)}
+              </span>
             </div>
           );
         })}
@@ -130,6 +146,7 @@ export function TrendChart({
                   return (
                     <td key={s.label} className="py-1 text-right">
                       {value === null ? '—' : format(value)}
+                      <span className="text-ink-2">{sampleNote(s, row.bucket)}</span>
                     </td>
                   );
                 })}
@@ -168,7 +185,23 @@ export function TrendChart({
                   strokeWidth={2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  dot={false}
+                  // Open circles mark weeks whose median rests on too few PRs to read as a trend.
+                  dot={(props: DotItemDotProps) => {
+                    const row = rows[props.index];
+                    const key = `${s.label}-${String(props.index)}`;
+                    if (row === undefined || !lowSample(s, row.bucket)) return <g key={key} />;
+                    return (
+                      <circle
+                        key={key}
+                        cx={props.cx}
+                        cy={props.cy}
+                        r={4}
+                        fill="var(--surface)"
+                        stroke={s.color}
+                        strokeWidth={2}
+                      />
+                    );
+                  }}
                   activeDot={{ r: 5, stroke: 'var(--surface)', strokeWidth: 2, fill: s.color }}
                   connectNulls={false}
                   isAnimationActive={false}
@@ -177,6 +210,12 @@ export function TrendChart({
             </LineChart>
           </ResponsiveContainer>
         </div>
+      )}
+      {buckets.some((bucket) => series.some((s) => lowSample(s, bucket))) && (
+        <p className="mt-2 text-xs text-ink-2">
+          {table ? 'Weeks marked “small sample”' : 'Open circles mark weeks'} where a median rests
+          on fewer than {LOW_SAMPLE_N} PRs: read them as individual PRs, not a trend.
+        </p>
       )}
     </Card>
   );

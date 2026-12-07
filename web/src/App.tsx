@@ -181,11 +181,13 @@ export function App() {
                     label: 'Cycle time',
                     color: 'var(--series-1)',
                     value: (b) => b.cycleTimeHours.p50,
+                    n: (b) => b.cycleTimeHours.n,
                   },
                   {
                     label: 'Time to first review',
                     color: 'var(--series-2)',
                     value: (b) => b.timeToFirstReviewHours.p50,
+                    n: (b) => b.timeToFirstReviewHours.n,
                   },
                 ]}
                 format={formatHours}

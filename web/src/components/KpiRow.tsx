@@ -1,12 +1,11 @@
-import type { MetricsData } from '@engineering-pulse/shared';
+import { LOW_SAMPLE_N, type MetricsData } from '@engineering-pulse/shared';
 import { type Better, deltaView, formatCount, formatHours, type Tone } from '../lib/format';
 
 /** The part of a distribution comparison a tile shows; every duration metric has it. */
 interface MedianComparison {
   readonly current: { readonly p50: number | null; readonly n: number };
-  readonly previous: { readonly p50: number | null };
+  readonly previous: { readonly p50: number | null; readonly n: number };
   readonly deltaPct: { readonly p50: number | null };
-  readonly lowSample: boolean;
 }
 
 const TONE: Record<Tone, string> = { good: 'text-good', bad: 'text-bad', neutral: 'text-ink-2' };
@@ -19,9 +18,12 @@ interface Tile {
   readonly deltaPct: number | null;
   readonly better: Better;
   readonly hours?: boolean;
-  /** Sample size behind a statistic, shown when small. */
-  readonly n?: number;
-  readonly lowSample?: boolean;
+  /** What a median is taken over, e.g. "merged PRs", shown with its sample size. */
+  readonly population?: {
+    readonly n: number;
+    readonly previousN: number;
+    readonly of: string;
+  };
 }
 
 function StatTile({ tile, days }: { tile: Tile; days: number }) {
@@ -49,8 +51,13 @@ function StatTile({ tile, days }: { tile: Tile; days: number }) {
           </>
         )}
       </div>
-      {tile.lowSample === true && (
-        <div className="mt-1 text-xs text-ink-2">Small sample (n = {tile.n ?? 0})</div>
+      {tile.population !== undefined && (
+        <div className="mt-1 text-xs text-ink-2">
+          Over {formatCount(tile.population.n)} {tile.population.of}
+          {tile.population.n < LOW_SAMPLE_N
+            ? ' · small sample'
+            : tile.population.previousN < LOW_SAMPLE_N && ' · previous period has a small sample'}
+        </div>
       )}
     </div>
   );
@@ -67,22 +74,22 @@ export function KpiRow({ data, days }: { data: MetricsData; days: number }) {
     deltaPct: c.deltaPct,
     better,
   });
-  const median = (label: string, d: MedianComparison, better: Better): Tile => ({
+  const median = (label: string, d: MedianComparison, of: string): Tile => ({
     label,
     value: formatHours(d.current.p50),
     current: d.current.p50,
     previous: d.previous.p50,
     deltaPct: d.deltaPct.p50,
-    better,
+    better: 'down',
     hours: true,
-    n: d.current.n,
-    lowSample: d.lowSample,
+    population: { n: d.current.n, previousN: d.previous.n, of },
   });
   const tiles: Tile[] = [
     count('PRs merged', pr.prsMerged, 'up'),
-    median('Median cycle time', pr.cycleTimeHours, 'down'),
-    median('Median time to first review', pr.timeToFirstReviewHours, 'down'),
-    median('Median review to merge', pr.reviewToMergeHours, 'down'),
+    // Review timing covers merged PRs with a review before the merge (README, metric notes).
+    median('Median cycle time', pr.cycleTimeHours, 'merged PRs'),
+    median('Median time to first review', pr.timeToFirstReviewHours, 'reviewed merged PRs'),
+    median('Median review to merge', pr.reviewToMergeHours, 'reviewed merged PRs'),
     count('Reviews submitted', data.reviews.reviewsSubmitted, 'up'),
     count('Awaiting first review', pr.awaitingFirstReview, 'down'),
     count('Open PRs', pr.openPrBacklog, 'down'),

@@ -87,7 +87,8 @@ One page, read top to bottom:
   red mean better and worse for that metric, and the arrow and sign carry the same information.
   Small samples show their `n`.
 - **Trends:** weekly lines, one unit per chart; weeks with nothing to measure are gaps, not
-  zeros. Every chart has a **Table** view with the exact values.
+  zeros. Weekly medians show their sample size, and weeks resting on fewer than 5 PRs are
+  marked with open circles. Every chart has a **Table** view with the exact values.
 - **Leaderboards:** top authors by merged PRs and top reviewers by reviews submitted.
 - **Insights:** requested on demand (a cache miss is a paid model call). Observations and
   hypotheses are shown with their evidence chips, evidence strength and caps, alternative
