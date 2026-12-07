@@ -258,7 +258,7 @@ export function InsightPanel({
       )}
       {loading && current === null && (
         <p className="text-sm text-ink-2" aria-live="polite">
-          Generating… this can take up to a minute.
+          Generating… this usually takes under a minute, longer if the answer needs a retry.
         </p>
       )}
       {error?.code === 'LLM_NOT_CONFIGURED' && (
