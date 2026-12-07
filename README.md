@@ -6,6 +6,8 @@ previous period of equal length, and asks Claude to write a short, evidence-back
 about where the workflow is slowing down. Every number in that narrative comes from the server,
 not the model.
 
+- **Dashboard** at `http://localhost:3000`: KPIs with deltas, weekly trends, leaderboards and
+  the insight narrative with its evidence.
 - **API:** REST + JSON under `/api/v1`, usable with curl, HTTPie or Postman.
 - **Runs as** one Node 22 process in one container, with SQLite on a volume.
 - **Demo repository:** [`fastify/fastify`](https://github.com/fastify/fastify).
@@ -23,7 +25,8 @@ curl -s localhost:3000/readyz
 # {"status":"ready","schemaVersion":2}
 ```
 
-The API is published on `127.0.0.1:3000` only. The SQLite database lives in the `pulse-data`
+Open <http://localhost:3000>, add `fastify/fastify` and press **Sync now** (or use the curl
+steps below). The API and dashboard are published on `127.0.0.1:3000` only. The SQLite database lives in the `pulse-data`
 volume, so it survives restarts; `docker compose down -v` deletes it.
 
 ### Try it
@@ -63,9 +66,35 @@ Node 22 (see `.nvmrc`):
 ```sh
 npm ci
 cp .env.example .env        # set GITHUB_TOKEN
-npm run dev                 # http://127.0.0.1:3000, database in server/data/
+npm run dev                 # API on http://127.0.0.1:3000, database in server/data/
+npm run dev:web             # dashboard with hot reload on http://localhost:5173 (proxies /api)
 npm run check               # lint, format, typecheck, tests, build
 ```
+
+`npm run build` also builds the dashboard into `web/dist`; the server serves it at `/` when it
+exists, so `npm run build && npm start` runs everything on port 3000.
+
+## Dashboard
+
+One page, read top to bottom:
+
+- **Filters** in one row: repository, a 7/28/90-day preset or a custom range (inclusive UTC
+  dates, checked against the API's rules before sending), and whether to include bots.
+- **Sync status:** what the database covers and a **Sync now** button that polls the job until
+  it finishes. A range the database does not cover explains why and what to do; a period that
+  reaches past the last sync shows the API's incomplete-data warning.
+- **KPI row:** each value with its change from the previous period of equal length. Green and
+  red mean better and worse for that metric, and the arrow and sign carry the same information.
+  Small samples show their `n`.
+- **Trends:** weekly lines, one unit per chart; weeks with nothing to measure are gaps, not
+  zeros. Every chart has a **Table** view with the exact values.
+- **Leaderboards:** top authors by merged PRs and top reviewers by reviews submitted.
+- **Insights:** requested on demand (a cache miss is a paid model call). Observations and
+  hypotheses are shown with their evidence chips, evidence strength and caps, alternative
+  explanations and how to check; PR references link to GitHub.
+
+When `API_KEY` is set, the dashboard asks for it the first time a sync or refresh needs it and
+keeps it in memory only, never in storage.
 
 ## Configuration
 
@@ -197,6 +226,8 @@ The service has some design limits too:
 - Metrics compare two periods and say nothing about statistical significance. Use `n` and
   `lowSample` to judge them.
 - Insights describe correlations and offer hypotheses, never established causes.
+- The dashboard has no automated browser tests; it was checked with a scripted headless-Chrome run
+  (see NOTES.md, Phase 6).
 - One process and one SQLite file: suitable for a team-sized deployment, not for many
   repositories with heavy concurrent use.
 
@@ -217,11 +248,11 @@ The service has some design limits too:
 
 ## Testing and verification
 
-| Command                                    | Kind        | What it shows                                                                                                                                                           |
-| ------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm test`                                 | mocked      | Metric logic against a hand-calculated worksheet, sync against a fake GitHub, the API, the insight validator and pipeline against a scripted model. CI runs only these. |
-| `npm run verify -- --repo fastify/fastify` | live GitHub | Reconciles our counts for a period with GitHub Search                                                                                                                   |
-| `npm run eval:llm`                         | live model  | Runs synthetic cases through the insight pipeline and scores validity, grounding, confidence and causal language. Costs a few model calls.                              |
+| Command                                    | Kind        | What it shows                                                                                                                                                                                                             |
+| ------------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`                                 | mocked      | Metric logic against a hand-calculated worksheet, sync against a fake GitHub, the API, the insight validator and pipeline against a scripted model, the dashboard's range, delta and PR-link helpers. CI runs only these. |
+| `npm run verify -- --repo fastify/fastify` | live GitHub | Reconciles our counts for a period with GitHub Search                                                                                                                                                                     |
+| `npm run eval:llm`                         | live model  | Runs synthetic cases through the insight pipeline and scores validity, grounding, confidence and causal language. Costs a few model calls.                                                                                |
 
 CI also builds the Docker image and smoke-tests it.
 
@@ -238,6 +269,7 @@ server/src/
 server/test/       Mocked tests and fixtures
 server/eval/       Live LLM eval cases and scoring
 server/scripts/    npm run verify
+web/src/           Dashboard: React + Vite + Tailwind + Recharts, served from web/dist
 ```
 
 [PLAN.md](PLAN.md) has the design and its trade-offs. [NOTES.md](NOTES.md) has the architecture

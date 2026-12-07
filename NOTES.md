@@ -7,8 +7,9 @@ produced: **mocked** (automated tests, no real APIs), **live GitHub** or **live 
 ## How to run
 
 See the [README quickstart](README.md#quickstart-docker): `cp .env.example .env`, set
-`GITHUB_TOKEN`, run `docker compose up --build -d`, then follow the curl examples. Without Docker:
-`npm ci && npm run dev`. `npm run check` runs lint, format, typecheck, tests and build.
+`GITHUB_TOKEN`, run `docker compose up --build -d`, then open <http://localhost:3000> or follow
+the curl examples. Without Docker: `npm ci && npm run dev` (API) and `npm run dev:web`
+(dashboard on port 5173). `npm run check` runs lint, format, typecheck, tests and build.
 
 ## Architecture tour
 
@@ -38,8 +39,10 @@ process with one SQLite file. [PLAN.md](PLAN.md) explains each choice and its tr
 - **Live model verification.** Run one live insight and `npm run eval:llm`, review the
   hypotheses by hand, and choose the effort level from the results. This did not happen in
   Phase 4 because no API key was available.
-- **Dashboard (Phase 6) and hardening (Phase 7)** as planned: rate limits, helmet/CSP,
-  `npm audit`, and a full review pass.
+- **Hardening (Phase 7)** as planned: rate limits, helmet/CSP, `npm audit`, and a full review
+  pass.
+- **Browser tests for the dashboard** (Playwright against a seeded database), in place of the
+  scripted headless-Chrome check in Phase 6.
 - **Scheduled incremental syncs**, so data stays fresh without someone calling `POST /syncs`.
 - **Fewer GitHub requests** for large backfills via the GraphQL API: one query can return PRs
   with their reviews and sizes.
@@ -368,3 +371,62 @@ GitHub's runners. The CI job itself has not run yet, because nothing has been pu
 | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | Fresh clone → `cp .env.example .env` → add tokens → `docker compose up` → curl examples work | Pass, on a clean copy of the repository files (live GitHub)                                        |
 | CI builds the image                                                                          | Verified locally with the CI commands on amd64 and arm64; the GitHub Actions run is pending a push |
+
+## Phase 6: dashboard
+
+### Mocked tests (mocked)
+
+- 17 tests for the dashboard helpers: preset and custom ranges (UTC "yesterday", month
+  boundaries, the 180-day limit), the delta tone for metrics where up or down is better, `null`
+  shown as "—", and PR-link parsing (markup stays plain text).
+- 3 server tests for static serving: `index.html` with `no-cache`, hashed assets as immutable,
+  unknown paths (including `/api/v1/...` and `..` traversal) still answered as problem+json 404,
+  and nothing served when the dashboard is not built.
+
+### Dashboard against the real API (live GitHub)
+
+The built dashboard was served by the server on the synced fastify/fastify database and driven
+with a script in headless Chrome (puppeteer-core, kept outside the repository), in light and
+dark mode, at 1280 × 900.
+
+| State                 | How it was produced                                       | Result                                                                                            |
+| --------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Loaded                | Default 28-day period                                     | 8 KPIs, 3 trend charts, both leaderboards; values match `GET /metrics` for the same range         |
+| Loading (first)       | Analytics requests delayed by 3 s                         | "Loading metrics…" below the filters                                                              |
+| Loading (refresh)     | Preset changed while requests were delayed                | Previous values stay visible; 5 cards dimmed and marked `aria-busy`                               |
+| Empty                 | Fresh container, empty database                           | "Get started" with the add-repository form                                                        |
+| Repository not synced | Added `nodejs/node`                                       | "Not synced yet" and a note pointing to Sync now                                                  |
+| Range not synced      | 2026-01-01 to 2026-01-28                                  | 409 explained: history starts 2026-06-09; choose a later period or sync more                      |
+| Invalid range         | From after to                                             | Apply disabled, reason shown; no request sent                                                     |
+| Incomplete coverage   | Period ending today, and the default period before a sync | The API's warning banner: data complete through the last sync                                     |
+| Sync from the UI      | Sync now                                                  | Polled to success in 39 s (incremental: 169 requests, 161 not modified); the warning then cleared |
+| Insights, no key      | Generate insight                                          | Info note: insights not configured (503 `LLM_NOT_CONFIGURED`); no model call                      |
+| Chart details         | Hover; Table                                              | Crosshair tooltip with the week and both values; table with one row per week and series           |
+
+**Console.** No page errors, no React warnings and no failed requests. The first run found a
+404 for `/favicon.ico`, fixed by adding an icon. Chrome still logs "Failed to load resource" for
+each intended non-2xx API answer (404, 409, 503 in the states above). That line comes from the
+browser's network log, not from the app, and the app shows each of those answers as a message.
+
+**Two values that looked wrong but are right.** Median time to first review and median review to
+merge both read 10.9 h for 2026-11-09 to 2026-12-06. The API returns 10.9 for both (their p90s
+are 196.7 h and 68.3 h). One week's median cycle time is about 780 h, from a few long-open PRs
+merged that week; the Table view shows the exact values.
+
+**Bundle.** 752 kB of JavaScript (221 kB gzipped, mostly Recharts) and 13 kB of CSS, all in one
+file; there is only one page.
+
+### Docker (mocked)
+
+The image now builds the dashboard in the build stage and copies `web/dist` into the runtime
+stage; the web workspace has only dev dependencies, so production `node_modules` are unchanged.
+`scripts/docker-smoke.sh` also checks that `/` serves the page. The build and smoke test passed
+locally (linux/arm64).
+
+### Phase 6 acceptance criteria
+
+| Criterion                                            | Status                                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Works against the real API                           | Pass (live GitHub data; insights only in their not-configured state, as no key was set) |
+| Loading, empty, error and incomplete-coverage states | Pass                                                                                    |
+| No console errors                                    | Pass for app errors; the browser's own network log lines for intended 4xx/5xx remain    |
