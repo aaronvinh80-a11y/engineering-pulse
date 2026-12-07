@@ -54,24 +54,32 @@ process with one SQLite file. [PLAN.md](PLAN.md) explains each choice and its tr
 ## How AI was used
 
 The project was built with Claude Code as a pair programmer, working under the rules in
-[CLAUDE.md](CLAUDE.md):
+[CLAUDE.md](CLAUDE.md).
 
-- Claude drafted [PLAN.md](PLAN.md) from the assessment brief. I reviewed it and made the
-  decisions on the demo repository, the model, no model fallback, the optional API key and the
-  single-process design.
-- Claude wrote the code, tests and docs phase by phase. Each phase ended with lint, typecheck,
-  tests and build, a summary of verification results and limitations, and proposed commits that
-  I approved one by one. Each commit was checked on its own snapshot.
-- Live checks were run against real GitHub and recorded with their actual output. Numbers in the
-  docs come only from runs that happened; the live model checks are marked as not run because
-  they were not.
+- **What I set:** the stack, the scope constraints and the Git workflow rules, given to Claude
+  up front. Claude drafted [PLAN.md](PLAN.md) from the assessment brief. Before approving it, I
+  made the decisions on the demo repository, the model, no automatic model fallback, the
+  optional API key and the single-process design. I also asked for specific revisions, such as
+  catching new reviews on pull requests that were already synced.
+- **How the work ran:** Claude wrote the code, tests and docs phase by phase. Each phase ended
+  with lint, typecheck, tests and build, a report of verification results and limitations, and
+  a list of proposed commits. No commit or push happened without my explicit approval.
+- **Verification:** live checks ran against real GitHub and were recorded with their actual
+  output. The dashboard was checked with a scripted headless-Chrome run against real data.
+  Numbers in these notes come only from runs that happened. The live model checks are marked as
+  not run: I had no Anthropic API key, so the insight pipeline is verified only by mocked tests
+  against a scripted model.
 
-Review caught real mistakes along the way. Examples:
+Review and tests caught real mistakes along the way. Examples:
 
 - A type predicate on `inWindow` narrowed values wrongly.
 - Comments were skipped for PRs reviewed only after merging (fixed in `f7171a6`).
-- Two kinds of fact shared one label.
-- A hand-counted test expectation was wrong.
+- Two kinds of fact shared one label, and a hand-counted test expectation was wrong.
+- A test caught a 500 error on the dashboard route, from a callback in the static-file plugin
+  being called the wrong way.
+- A test caught the server hanging at startup after rate limiting moved route registration into
+  a plugin.
+- The browser check found a missing favicon.
 
 At runtime the product itself uses Claude only to interpret numbers the server has already
 computed and validated.
