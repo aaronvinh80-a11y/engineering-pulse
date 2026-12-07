@@ -1,7 +1,77 @@
 # Engineering notes
 
-Trade-offs, measurements and findings that are worth explaining. Every number here comes from a
-run that actually happened; each section says how it was produced.
+The architecture, what comes next, how AI was used, and a log of each phase's verification.
+Every number here comes from a run that actually happened, and each section says how it was
+produced: **mocked** (automated tests, no real APIs), **live GitHub** or **live model**.
+
+## How to run
+
+See the [README quickstart](README.md#quickstart-docker): `cp .env.example .env`, set
+`GITHUB_TOKEN`, run `docker compose up --build -d`, then follow the curl examples. Without Docker:
+`npm ci && npm run dev`. `npm run check` runs lint, format, typecheck, tests and build.
+
+## Architecture tour
+
+**Sync.** The service separates ingestion from analysis. `POST /syncs` starts an in-process
+sync job that pages through GitHub's REST API for pull requests, reviews, the comments it needs,
+PR sizes and issues. It uses timeouts, bounded retries, rate-limit-aware waits and ETag
+conditional requests. Every response is validated with Zod, and the rows are written to SQLite
+as idempotent upserts keyed by GitHub IDs. The repository's coverage (`history_start`,
+`complete_through`) advances only after every stage has been stored, so a failed or interrupted
+sync never makes missing data look complete.
+
+**Analytics.** Analytics endpoints never call GitHub. They load the rows for the period and the
+previous period from SQLite and run pure metric functions over them, with half-open UTC windows,
+type-7 percentiles, `n` on every statistic and `null` for empty samples. A period that is not
+covered gets a 409, and one that reaches past the last sync is flagged incomplete.
+
+**Insights.** The insight endpoint never lets the model compute or type a number. It builds a
+fact sheet of those server-computed values, with no PR text or logins. Claude answers in a
+versioned JSON schema and may refer to numbers and PRs only through placeholders. The server
+validates every citation, claimed value and direction, retries once on failure, caps the
+confidence by deterministic rules, renders the placeholders from its own values, and caches only
+validated output. Contracts are shared Zod schemas in `shared/`; the whole thing is one Fastify
+process with one SQLite file. [PLAN.md](PLAN.md) explains each choice and its trade-offs.
+
+## What comes next with another day
+
+- **Live model verification.** Run one live insight and `npm run eval:llm`, review the
+  hypotheses by hand, and choose the effort level from the results. This did not happen in
+  Phase 4 because no API key was available.
+- **Dashboard (Phase 6) and hardening (Phase 7)** as planned: rate limits, helmet/CSP,
+  `npm audit`, and a full review pass.
+- **Scheduled incremental syncs**, so data stays fresh without someone calling `POST /syncs`.
+- **Fewer GitHub requests** for large backfills via the GraphQL API: one query can return PRs
+  with their reviews and sizes.
+- **Uncertainty on the comparisons.** Bootstrap confidence intervals for the medians, so a change
+  can be judged against noise and not only by `lowSample`.
+- **Calibrated confidence.** Tune the confidence caps and the 5 % "flat" threshold against
+  labelled eval cases, instead of the current judgement calls.
+
+## How AI was used
+
+The project was built with Claude Code as a pair programmer, working under the rules in
+[CLAUDE.md](CLAUDE.md):
+
+- Claude drafted [PLAN.md](PLAN.md) from the assessment brief. I reviewed it and made the
+  decisions on the demo repository, the model, no model fallback, the optional API key and the
+  single-process design.
+- Claude wrote the code, tests and docs phase by phase. Each phase ended with lint, typecheck,
+  tests and build, a summary of verification results and limitations, and proposed commits that
+  I approved one by one. Each commit was checked on its own snapshot.
+- Live checks were run against real GitHub and recorded with their actual output. Numbers in the
+  docs come only from runs that happened; the live model checks are marked as not run because
+  they were not.
+
+Review caught real mistakes along the way. Examples:
+
+- A type predicate on `inWindow` narrowed values wrongly.
+- Comments were skipped for PRs reviewed only after merging (fixed in `f7171a6`).
+- Two kinds of fact shared one label.
+- A hand-counted test expectation was wrong.
+
+At runtime the product itself uses Claude only to interpret numbers the server has already
+computed and validated.
 
 ## Phase 2: live sync of fastify/fastify (live GitHub)
 
@@ -250,3 +320,51 @@ the minimum length for prompt caching; the live response's cache token counts wi
 | Identical second call is a cache hit                      | Not run live (no API key); covered by a mocked route test |
 | 503 without key                                           | Pass (live server, no model)                              |
 | `npm run eval:llm` run once and its real results recorded | Not run (no API key)                                      |
+
+## Phase 5: packaging and docs
+
+### Fresh-clone Docker run (live GitHub)
+
+These checks used a copy of only the files git ships (tracked and new, non-ignored: no
+`node_modules`, `dist`, database or `.env`), with `.env` then copied in, as a fresh clone would
+have it. They ran on Docker 28.3.2 (Docker Desktop, linux/arm64).
+
+- **Build.** `docker build` completed in 1 min 30 s from an empty cache. The image is 455 MB:
+  the Node 22 slim base plus 86 MB of production `node_modules`. It contains no dev tools, and
+  better-sqlite3 loads (SQLite 3.54.1).
+- **Start.** `docker compose up -d` reported the container healthy within 2 s. Both migrations
+  applied on the read-only root filesystem, with the database on the `pulse-data` volume.
+- **README examples.** Every curl example ran as written:
+  - `readyz` returned `{"status":"ready","schemaVersion":2}`.
+  - The sync of fastify/fastify (`historyDays: 180`) succeeded in 158 s with 886 GitHub
+    requests: 741 PRs, 337 issues, 0 rejected records.
+  - `metrics` (default period and an explicit range), `leaderboards`, `trends` and `repos`
+    answered 200 in 2–19 ms.
+  - `insights` answered 503 `LLM_NOT_CONFIGURED`, since no Anthropic key was set.
+- **Same numbers as outside the container.** For 2026-11-06 to 2026-12-05 the container
+  reported 25 vs 35 PRs merged, cycle time p50 22.2 h, 56 vs 37 PRs awaiting a first review and
+  115 vs 167 reviews. These equal the figures from the earlier sync on the host (Phase 4 notes).
+- **Container behaviour:**
+  - The app runs as uid 1000. `/app` is read-only and `/data` is writable.
+  - `docker compose stop` sent SIGTERM, the app logged a graceful shutdown, and it stopped
+    within a second.
+  - After `docker compose start`, the synced repository and its coverage were still there.
+- **No leaked token.** The GitHub token appeared 0 times in the container logs and 0 times in
+  `docker image inspect`. The check counted matches without printing the token.
+
+### CI image job (mocked)
+
+`scripts/docker-smoke.sh` starts the image with a placeholder token, read-only, with no
+capabilities, and waits for `healthy`. It then checks `healthz`, `readyz`, an empty `repos`
+list, 404 `REPO_NOT_SYNCED`, 503 `LLM_NOT_CONFIGURED`, 400 `VALIDATION_ERROR` and a non-root
+uid. It makes no real GitHub or Anthropic calls.
+
+It passed locally on the arm64 image and on a `--platform linux/amd64` build, the platform of
+GitHub's runners. The CI job itself has not run yet, because nothing has been pushed.
+
+### Phase 5 acceptance criteria
+
+| Criterion                                                                                    | Status                                                                                             |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Fresh clone → `cp .env.example .env` → add tokens → `docker compose up` → curl examples work | Pass, on a clean copy of the repository files (live GitHub)                                        |
+| CI builds the image                                                                          | Verified locally with the CI commands on amd64 and arm64; the GitHub Actions run is pending a push |
