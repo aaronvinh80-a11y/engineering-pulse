@@ -39,8 +39,8 @@ process with one SQLite file. [PLAN.md](PLAN.md) explains each choice and its tr
 - **Live model verification.** Run one live insight and `npm run eval:llm`, review the
   hypotheses by hand, and choose the effort level from the results. This did not happen in
   Phase 4 because no API key was available.
-- **Hardening (Phase 7)** as planned: rate limits, helmet/CSP, `npm audit`, and a full review
-  pass.
+- **Shared rate-limit store** (or a proxy-aware key) if the service ever runs behind a load
+  balancer or as more than one process.
 - **Browser tests for the dashboard** (Playwright against a seeded database), in place of the
   scripted headless-Chrome check in Phase 6.
 - **Scheduled incremental syncs**, so data stays fresh without someone calling `POST /syncs`.
@@ -430,3 +430,54 @@ locally (linux/arm64).
 | Works against the real API                           | Pass (live GitHub data; insights only in their not-configured state, as no key was set) |
 | Loading, empty, error and incomplete-coverage states | Pass                                                                                    |
 | No console errors                                    | Pass for app errors; the browser's own network log lines for intended 4xx/5xx remain    |
+
+## Phase 7: hardening and review
+
+### What changed
+
+- **Rate limits** (`@fastify/rate-limit`): 300 requests per minute per IP, 10 for starting syncs
+  and for insights, none for `/healthz` and `/readyz`; 429 `RATE_LIMITED` as problem+json with
+  `Retry-After`. Insights are limited as a whole, not only `refresh=true` as PLAN.md first said,
+  because a cache miss also costs a model call; PLAN.md §8 is updated.
+- **Security headers** (`@fastify/helmet`): an explicit same-origin CSP with no inline code and
+  `frame-ancestors 'none'`, plus helmet's defaults except HSTS and `upgrade-insecure-requests`,
+  which would break plain-HTTP use.
+- **Supply chain:** `npm audit --audit-level=high` in CI; the base image pinned by digest.
+- **Dead code:** a scan of every export and dependency found one unused function in the
+  dashboard (`formatPercent`), now removed. Exports used only by tests are test seams; the
+  inferred types in `shared/` are the public contract. Every dependency is imported, is a type
+  package, or is a peer dependency (`react-is` for Recharts).
+
+### §8 checklist, item by item
+
+| Risk                            | Verified by                                                                                                                                                                   | Result |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Token leakage                   | Config errors and redaction tests (mocked); Phase 5 count of the token in container logs and image metadata (0); `.env` ignored by git and Docker                             | Pass   |
+| SSRF                            | Fixed GitHub origin, URL-encoded path segments and origin-checked `Link` URLs, with client tests (mocked)                                                                     | Pass   |
+| SQL injection                   | Every query is a prepared statement; the one interpolated query string inserts a constant column list                                                                         | Pass   |
+| Prompt injection                | The fact sheet holds no GitHub text or logins; schema-constrained output, placeholder rendering and validation (Phase 4 tests, mocked)                                        | Pass   |
+| XSS                             | No `dangerouslySetInnerHTML` or `innerHTML`; PR links built as elements (test keeps markup as text); CSP checked in headless Chrome with no violations (live GitHub data)     | Pass   |
+| Cost / abuse                    | Rate-limit tests (mocked): 429 with `Retry-After` on insights and syncs, global limit, health checks exempt; API key, allowlist, range and history limits from earlier phases | Pass   |
+| Running without `API_KEY`       | README security notes; Compose publishes on localhost only                                                                                                                    | Pass   |
+| Untrusted input                 | Zod on params, query and body with unknown fields rejected; 64 KiB body limit (route tests, mocked)                                                                           | Pass   |
+| CORS                            | Test: no `Access-Control-Allow-Origin` for a foreign `Origin` (mocked)                                                                                                        | Pass   |
+| Supply chain                    | `npm audit`: 0 vulnerabilities (all and production-only); lockfile with `npm ci`; base image pinned by digest; non-root user                                                  | Pass   |
+| Event-loop blocking             | Indexed, range-bounded queries; sync awaits I/O between pages                                                                                                                 | Pass   |
+| Quadratic loops                 | Grouped queries joined with `Map`s (Phase 3 review)                                                                                                                           | Pass   |
+| Upstream fragility              | Timeouts, bounded retries, rate-limit waits; checkpoints only on success (sync tests, mocked)                                                                                 | Pass   |
+| Concurrent syncs                | Per-repo lock; the second request gets the running job (sync route tests, mocked)                                                                                             | Pass   |
+| Silent staleness/incompleteness | 409 for uncovered history and warnings for trailing gaps (route tests, mocked); seen live in the dashboard in Phase 6                                                         | Pass   |
+
+### Review greps
+
+Over `shared/src`, `server/src`, `server/scripts`, `server/eval` and `web/src`: no `any`, no
+non-null assertions, no `dangerouslySetInnerHTML`/`innerHTML`, no lint or type-check
+suppressions, no TODOs, and no `temperature`. `console` appears only in the CLI scripts and in
+the server's startup-failure path, before the logger exists.
+
+### Results
+
+- `npm run check`: lint, format, typecheck, 272 tests (mocked) and build all pass.
+- Headless Chrome against the server on the synced database (live GitHub data): the dashboard
+  renders under the CSP with no violations and no app errors; headers as listed above.
+- Docker: the image builds on the pinned base and `scripts/docker-smoke.sh` passes (arm64).

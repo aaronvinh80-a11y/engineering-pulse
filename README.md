@@ -142,6 +142,7 @@ last successful sync, `coverage.complete` is `false` and `warnings` says why.
 | 403    | `REPO_NOT_ALLOWED`, `REPO_NOT_PUBLIC`                                                                         |
 | 404    | `REPO_NOT_SYNCED`, `REPO_NOT_FOUND`, `SYNC_NOT_FOUND`, `NOT_FOUND`                                            |
 | 409    | `RANGE_NOT_SYNCED`: the period, or the previous period it is compared with, starts before the synced history  |
+| 429    | `RATE_LIMITED` (with `Retry-After`)                                                                           |
 | 502    | `LLM_OUTPUT_INVALID`, `LLM_REFUSED`, `UPSTREAM_ERROR`, `UPSTREAM_AUTH_FAILED`                                 |
 | 503    | `LLM_NOT_CONFIGURED`, `LLM_UNAVAILABLE`, `UPSTREAM_RATE_LIMITED` (with `Retry-After` when known), `NOT_READY` |
 | 504    | `LLM_TIMEOUT`, `UPSTREAM_TIMEOUT`                                                                             |
@@ -245,6 +246,18 @@ The service has some design limits too:
 - **Container:** runs as a non-root user on a read-only root filesystem, with all capabilities
   dropped and `no-new-privileges` set. Only `/data` is writable.
 - **Database:** all SQL uses prepared statements.
+- **Rate limits** per client IP and minute: 300 requests in general, and 10 for starting syncs
+  and for insights (a cache miss is a model call). Health checks are never limited. Over the
+  limit the answer is 429 `RATE_LIMITED` with `Retry-After`. Counters live in memory and reset on
+  restart. The client IP is the TCP peer: behind a reverse proxy, all clients share the proxy's
+  budget unless Fastify's `trustProxy` is configured for it.
+- **Browser:** a Content Security Policy allows only same-origin scripts, styles, images and
+  requests, with no inline code, and forbids framing. Helmet's other headers (`nosniff`,
+  `no-referrer`, same-origin opener and resource policies) are on. HSTS is off because the
+  service speaks plain HTTP; TLS belongs to a proxy in front of it. The API sends no CORS
+  headers, so other origins cannot read it from a browser.
+- **Dependencies:** `npm audit --audit-level=high` runs in CI, and the base image is pinned by
+  digest.
 
 ## Testing and verification
 
