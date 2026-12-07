@@ -5,6 +5,7 @@
     { "path": "./server" },
     { "path": "./server/test" },
     { "path": "./server/scripts" },
-    { "path": "./server/eval" }
+    { "path": "./server/eval" },
+    { "path": "./web" }
   ]
 }

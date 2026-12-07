@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
 import { openDatabase } from './db/connection.js';
@@ -6,6 +9,8 @@ import { SyncRunStore } from './db/sync-run-store.js';
 import { toIsoTimestamp } from './time.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
+// server/dist/server.js (or server/src/server.ts in dev) → web/dist.
+const WEB_ROOT = fileURLToPath(new URL('../../web/dist', import.meta.url));
 
 async function main(): Promise<void> {
   const config = loadConfig(process.env);
@@ -13,8 +18,12 @@ async function main(): Promise<void> {
   const appliedMigrations = migrate(db);
   const interruptedSyncs = new SyncRunStore(db).failInterruptedRuns(toIsoTimestamp(new Date()));
 
-  const app = buildApp({ config, db });
+  const app = buildApp({ config, db, webRoot: WEB_ROOT });
   app.log.info({ appliedMigrations, interruptedSyncs }, 'database ready');
+  app.log.info(
+    { webRoot: WEB_ROOT, served: existsSync(join(WEB_ROOT, 'index.html')) },
+    'dashboard',
+  );
   app.addHook('onClose', () => {
     db.close();
   });

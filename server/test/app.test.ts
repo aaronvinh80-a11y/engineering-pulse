@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ProblemDetailsSchema } from '@engineering-pulse/shared';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -237,5 +240,44 @@ describe('logging', () => {
       .lines()
       .map((line) => z.record(z.string(), z.unknown()).parse(JSON.parse(line)));
     expect(entries.some((entry) => entry.requestId === 'log-trace-7')).toBe(true);
+  });
+});
+
+describe('dashboard static files', () => {
+  function webApp(): FastifyInstance {
+    const root = mkdtempSync(join(tmpdir(), 'pulse-web-'));
+    mkdirSync(join(root, 'assets'));
+    writeFileSync(join(root, 'index.html'), '<!doctype html><title>Pulse</title>');
+    writeFileSync(join(root, 'assets', 'app-abc123.js'), 'console.log(1);');
+    app = buildApp({ config: testConfig(), db: migratedDb(), logger: false, webRoot: root });
+    return app;
+  }
+
+  it('serves index.html at / with revalidation and hashed assets as immutable', async () => {
+    const server = webApp();
+    const index = await server.inject({ method: 'GET', url: '/' });
+    expect(index.statusCode).toBe(200);
+    expect(index.headers['content-type']).toMatch(/^text\/html/);
+    expect(index.headers['cache-control']).toBe('no-cache');
+    const asset = await server.inject({ method: 'GET', url: '/assets/app-abc123.js' });
+    expect(asset.statusCode).toBe(200);
+    expect(asset.headers['cache-control']).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('keeps unknown paths, including API paths, as problem+json 404s', async () => {
+    const server = webApp();
+    for (const url of ['/missing.js', '/api/v1/nope', '/assets/../../etc/passwd']) {
+      const response = await server.inject({ method: 'GET', url });
+      expect(response.statusCode).toBe(404);
+      expectProblem(response);
+    }
+  });
+
+  it('serves nothing at / when the dashboard is not built', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pulse-web-empty-'));
+    app = buildApp({ config: testConfig(), db: migratedDb(), logger: false, webRoot: root });
+    const response = await app.inject({ method: 'GET', url: '/' });
+    expect(response.statusCode).toBe(404);
+    expectProblem(response);
   });
 });

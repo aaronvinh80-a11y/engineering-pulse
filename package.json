@@ -7,14 +7,16 @@
   "type": "module",
   "workspaces": [
     "shared",
-    "server"
+    "server",
+    "web"
   ],
   "engines": {
     "node": ">=22.13.0 <23"
   },
   "scripts": {
     "dev": "npm run dev -w server",
-    "build": "tsc -b",
+    "dev:web": "npm run dev -w web",
+    "build": "tsc -b && npm run build -w web",
     "start": "npm run start -w server",
     "lint": "eslint .",
     "format": "prettier --write .",
@@ -30,6 +32,7 @@
     "@types/node": "^22.20.7",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "prettier": "^3.10.2",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",

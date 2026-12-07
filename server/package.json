@@ -12,6 +12,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
     "@engineering-pulse/shared": "0.1.0",
+    "@fastify/static": "^11.0.0",
     "better-sqlite3": "^13.2.0",
     "fastify": "^5.6.0",
     "pino": "^10.4.0",

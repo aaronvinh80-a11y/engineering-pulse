@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import fastifyStatic from '@fastify/static';
 import type { Database } from 'better-sqlite3';
 import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { Config } from './config.js';
@@ -31,6 +34,13 @@ export interface BuildAppOptions {
   readonly now?: () => Date;
   /** Overrides the model used for insights (tests pass a fake; `null` means not configured). */
   readonly insightModel?: InsightModel | null;
+  /** Directory of the built dashboard (`web/dist`); nothing is served when absent or unbuilt. */
+  readonly webRoot?: string;
+}
+
+/** Hashed build assets never change; index.html must be revalidated to pick up a new build. */
+function cacheControl(path: string): string {
+  return /[/\\]assets[/\\]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache';
 }
 
 function defaultInsightModel(config: Config): InsightModel | null {
@@ -50,6 +60,7 @@ export function buildApp({
   fetch,
   now = () => new Date(),
   insightModel = defaultInsightModel(config),
+  webRoot,
 }: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: logger ?? loggerOptions(config.logLevel),
@@ -94,6 +105,17 @@ export function buildApp({
         ? undefined
         : new InsightService({ store: new InsightStore(db), model: insightModel, now }),
   });
+
+  if (webRoot !== undefined && existsSync(join(webRoot, 'index.html'))) {
+    // Only files present at startup are routed; anything else falls through to the 404 handler.
+    void app.register(fastifyStatic, {
+      root: webRoot,
+      wildcard: false,
+      setHeaders: (reply, path) => {
+        void reply.header('cache-control', cacheControl(path));
+      },
+    });
+  }
 
   return app;
 }

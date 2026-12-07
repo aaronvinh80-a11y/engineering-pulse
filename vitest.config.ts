@@ -9,7 +9,7 @@ export default defineConfig({
     resolve: { conditions: ['development'] },
   },
   test: {
-    include: ['server/test/**/*.test.ts'],
+    include: ['server/test/**/*.test.ts', 'web/src/**/*.test.ts'],
     environment: 'node',
   },
 });
