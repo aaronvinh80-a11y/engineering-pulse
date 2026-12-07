@@ -1,8 +1,5 @@
-import type { CountComparison, RateComparison } from '@engineering-pulse/shared';
+import { type CountComparison, LOW_SAMPLE_N, type RateComparison } from '@engineering-pulse/shared';
 import { type Distribution, type QuantileKey, type Rate, round, roundOrNull } from './stats.js';
-
-/** Either side with fewer values than this is flagged `lowSample` (PLAN.md §3). */
-export const LOW_SAMPLE_N = 5;
 
 const HOURS_DIGITS = 1;
 const RATE_DIGITS = 3;

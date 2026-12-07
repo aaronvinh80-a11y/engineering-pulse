@@ -5,6 +5,8 @@ export const MAX_RANGE_DAYS = 180;
 export const DEFAULT_RANGE_DAYS = 28;
 export const MAX_LEADERBOARD_LIMIT = 50;
 export const DEFAULT_LEADERBOARD_LIMIT = 10;
+/** A statistic over fewer values than this is flagged `lowSample` (PLAN.md §3). */
+export const LOW_SAMPLE_N = 5;
 
 /** A UTC calendar date, `YYYY-MM-DD`, that exists (no 2026-02-30). */
 export const DaySchema = z
