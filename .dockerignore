@@ -31,3 +31,4 @@ INTERVIEW_PREP.md
 server/test/
 server/scripts/
 server/eval/
+web/src/**/*.test.ts

@@ -41,6 +41,7 @@ expect() { # expect <status> <path> [body substring]
 
 expect 200 /healthz '"status":"ok"'
 expect 200 /readyz '"status":"ready"'
+expect 200 / '<div id="root"></div>'
 expect 200 /api/v1/repos '"repositories":[]'
 expect 404 /api/v1/repos/fastify/fastify/metrics REPO_NOT_SYNCED
 expect 503 /api/v1/repos/fastify/fastify/insights LLM_NOT_CONFIGURED

@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
-# Engineering Pulse: one Node 22 process serving the API, SQLite on a volume at /data.
-# Stages: deps (production node_modules), build (TypeScript → dist), runtime (non-root).
+# Engineering Pulse: one Node 22 process serving the API and the dashboard, SQLite on a volume at
+# /data. Stages: deps (production node_modules), build (TypeScript → dist, dashboard → web/dist),
+# runtime (non-root).
 # deps and runtime share a base image so better-sqlite3's native binary matches at runtime.
 
 ARG NODE_IMAGE=node:22-bookworm-slim
@@ -15,6 +16,7 @@ RUN apt-get update \
 COPY package.json package-lock.json .npmrc ./
 COPY shared/package.json shared/
 COPY server/package.json server/
+COPY web/package.json web/
 
 FROM base AS deps
 RUN npm ci --omit=dev && npm cache clean --force
@@ -27,6 +29,10 @@ COPY shared/src shared/src
 COPY server/tsconfig.json server/
 COPY server/src server/src
 RUN npx tsc -b server
+COPY web/index.html web/vite.config.ts web/
+COPY web/public web/public
+COPY web/src web/src
+RUN npm run build -w web
 
 FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production \
@@ -41,6 +47,7 @@ COPY shared/package.json shared/
 COPY --from=build /app/shared/dist shared/dist
 COPY server/package.json server/
 COPY --from=build /app/server/dist server/dist
+COPY --from=build /app/web/dist web/dist
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME ["/data"]
