@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import type { FastifyInstance } from 'fastify';
 import { currentSchemaVersion, LATEST_SCHEMA_VERSION } from '../db/migrate.js';
 import { HttpProblem } from '../http/problem.js';
+import { unlimitedRoute } from '../http/security.js';
 import type { ZodTypeProvider } from '../http/zod.js';
 
 /** Liveness: the process is up. Readiness: the database answers and is fully migrated. */
@@ -11,13 +12,21 @@ export function registerHealthRoutes(app: FastifyInstance, db: Database): void {
 
   routes.get(
     '/healthz',
-    { schema: { response: { 200: HealthResponseSchema } }, logLevel: 'warn' },
+    {
+      schema: { response: { 200: HealthResponseSchema } },
+      logLevel: 'warn',
+      config: unlimitedRoute,
+    },
     () => ({ status: 'ok' as const }),
   );
 
   routes.get(
     '/readyz',
-    { schema: { response: { 200: ReadinessResponseSchema } }, logLevel: 'warn' },
+    {
+      schema: { response: { 200: ReadinessResponseSchema } },
+      logLevel: 'warn',
+      config: unlimitedRoute,
+    },
     (request) => {
       let schemaVersion: number;
       try {

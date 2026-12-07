@@ -175,7 +175,7 @@ Path params are validated against GitHub naming rules
 | `GET /api/v1/repos/{owner}/{repo}/metrics` | Summary metrics, current vs previous | 200 | 400 `VALIDATION_ERROR` (format) / `INVALID_RANGE` (range rules), 404 `REPO_NOT_SYNCED`, 409 `RANGE_NOT_SYNCED` |
 | `GET /api/v1/repos/{owner}/{repo}/leaderboards?limit=10` | Top authors and reviewers (`limit` 1–50) | 200 | same |
 | `GET /api/v1/repos/{owner}/{repo}/trends` | Weekly buckets for charts | 200 | same |
-| `GET /api/v1/repos/{owner}/{repo}/insights` | LLM narrative, hypotheses, evidence | 200 | same + 401 (refresh without key), 502 `LLM_OUTPUT_INVALID` / `LLM_REFUSED`, 503 `LLM_NOT_CONFIGURED` / `LLM_UNAVAILABLE`, 504 `LLM_TIMEOUT` |
+| `GET /api/v1/repos/{owner}/{repo}/insights` | LLM narrative, hypotheses, evidence | 200 | same + 401 (refresh without key), 502 `LLM_OUTPUT_INVALID` / `LLM_REFUSED`, 503 `LLM_NOT_CONFIGURED` / `LLM_UNAVAILABLE`, 504 `LLM_TIMEOUT`, 429 |
 
 🔑 = protected when `API_KEY` is set (`Authorization: Bearer …`). `GET /insights?refresh=true`
 (bypass cache) is also protected. Without `API_KEY` the service is open; README states that this
@@ -802,10 +802,10 @@ and retry count. Never prompt text, model output text or keys.
 | SQL injection | Prepared statements only |
 | Prompt injection | No free text from GitHub in prompts; schema-constrained output; placeholder rendering; validation |
 | XSS | React escaping; no `dangerouslySetInnerHTML`; `@fastify/helmet` CSP |
-| Cost / abuse | Rate limits (global; stricter on syncs and insight refresh); optional `API_KEY`; optional `GITHUB_REPO_ALLOWLIST`; range ≤ 180 days; history ≤ 365 days; insight cache |
+| Cost / abuse | Rate limits per IP (global 300/min; 10/min on starting syncs and on every insight request, since a cache miss is a model call — changed in Phase 7 from "insight refresh" only); optional `API_KEY`; optional `GITHUB_REPO_ALLOWLIST`; range ≤ 180 days; history ≤ 365 days; insight cache |
 | Running without `API_KEY` | Documented as local-only: anyone reaching the port can trigger syncs and LLM calls |
 | Untrusted input | Zod on params, query, body; unknown fields rejected; body size limit |
-| CORS | Same-origin in production; dev origin only in dev |
+| CORS | Same origin only: no CORS headers at all; in development Vite proxies `/api`, so no dev origin is needed either (Phase 7) |
 | Supply chain | Lockfile, `npm ci`, `npm audit --audit-level=high` in CI, pinned base image, non-root container user |
 | Event-loop blocking | Indexed, range-bounded queries; sync awaits I/O between pages; 100-item pages |
 | Quadratic loops | First-review and feedback lookups via one grouped query → `Map`; no nested `find` over result sets |

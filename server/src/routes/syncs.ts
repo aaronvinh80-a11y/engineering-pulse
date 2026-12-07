@@ -11,6 +11,7 @@ import { GitHubError } from '../github/errors.js';
 import { RepoNotPublicError, type SyncService } from '../github/sync.js';
 import { requireApiKey } from '../http/auth.js';
 import { HttpProblem } from '../http/problem.js';
+import { costlyRoute, type RateLimits } from '../http/security.js';
 import type { ZodTypeProvider } from '../http/zod.js';
 
 export interface SyncRouteOptions {
@@ -18,6 +19,7 @@ export interface SyncRouteOptions {
   readonly apiKey: string | undefined;
   /** Lower-cased `owner/repo` names; undefined allows any public repository. */
   readonly allowlist: readonly string[] | undefined;
+  readonly rateLimits: RateLimits;
 }
 
 export function toSyncRunResponse(run: SyncRun): SyncRunResponse {
@@ -68,6 +70,7 @@ export function registerSyncRoutes(app: FastifyInstance, options: SyncRouteOptio
     '/api/v1/repos/:owner/:repo/syncs',
     {
       preHandler: requireApiKey(options.apiKey),
+      config: costlyRoute(options.rateLimits),
       schema: {
         params: RepoParamsSchema,
         body: StartSyncBodySchema,

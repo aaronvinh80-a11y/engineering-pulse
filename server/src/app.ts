@@ -12,6 +12,7 @@ import { GitHubClient } from './github/client.js';
 import { SyncService } from './github/sync.js';
 import { registerErrorHandlers } from './http/errors.js';
 import { generateRequestId, REQUEST_ID_HEADER } from './http/request-id.js';
+import { DEFAULT_RATE_LIMITS, type RateLimits, registerSecurity } from './http/security.js';
 import { jsonSerializerCompiler, zodValidatorCompiler } from './http/zod.js';
 import { AnthropicInsightModel, type InsightModel } from './insights/llm.js';
 import { InsightService } from './insights/service.js';
@@ -36,6 +37,8 @@ export interface BuildAppOptions {
   readonly insightModel?: InsightModel | null;
   /** Directory of the built dashboard (`web/dist`); nothing is served when absent or unbuilt. */
   readonly webRoot?: string;
+  /** Overrides the per-IP rate limits (tests lower them to reach 429 quickly). */
+  readonly rateLimits?: RateLimits;
 }
 
 /** Hashed build assets never change; index.html must be revalidated to pick up a new build. */
@@ -61,6 +64,7 @@ export function buildApp({
   now = () => new Date(),
   insightModel = defaultInsightModel(config),
   webRoot,
+  rateLimits = DEFAULT_RATE_LIMITS,
 }: BuildAppOptions): FastifyInstance {
   const app = Fastify({
     logger: logger ?? loggerOptions(config.logLevel),
@@ -76,6 +80,7 @@ export function buildApp({
     reply.header(REQUEST_ID_HEADER, request.id);
   });
   registerErrorHandlers(app);
+  registerSecurity(app, rateLimits);
 
   const github = new GitHubStore(db);
   const runs = new SyncRunStore(db);
@@ -89,21 +94,29 @@ export function buildApp({
   });
   app.addHook('onClose', () => syncs.shutdown());
 
-  registerHealthRoutes(app, db);
-  registerSyncRoutes(app, {
-    syncs,
-    apiKey: config.apiKey,
-    allowlist: config.githubRepoAllowlist,
-  });
   const analyticsOptions = { github, runs, analytics: new AnalyticsStore(db), now };
-  registerAnalyticsRoutes(app, analyticsOptions);
-  registerInsightRoutes(app, {
-    ...analyticsOptions,
-    apiKey: config.apiKey,
-    insights:
-      insightModel === null
-        ? undefined
-        : new InsightService({ store: new InsightStore(db), model: insightModel, now }),
+  const insights =
+    insightModel === null
+      ? undefined
+      : new InsightService({ store: new InsightStore(db), model: insightModel, now });
+
+  // Routes go in a plugin registered after the security plugins, so the rate limiter sees them.
+  void app.register((scope, _opts, done) => {
+    registerHealthRoutes(scope, db);
+    registerSyncRoutes(scope, {
+      syncs,
+      apiKey: config.apiKey,
+      allowlist: config.githubRepoAllowlist,
+      rateLimits,
+    });
+    registerAnalyticsRoutes(scope, analyticsOptions);
+    registerInsightRoutes(scope, {
+      ...analyticsOptions,
+      apiKey: config.apiKey,
+      rateLimits,
+      insights,
+    });
+    done();
   });
 
   if (webRoot !== undefined && existsSync(join(webRoot, 'index.html'))) {

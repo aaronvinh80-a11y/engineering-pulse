@@ -6,6 +6,7 @@ import {
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { requireApiKey } from '../http/auth.js';
 import { HttpProblem } from '../http/problem.js';
+import { costlyRoute, type RateLimits } from '../http/security.js';
 import type { ZodTypeProvider } from '../http/zod.js';
 import { buildFactSheet } from '../insights/facts.js';
 import { LlmError } from '../insights/llm.js';
@@ -18,6 +19,7 @@ export interface InsightRouteOptions extends AnalyticsRouteOptions {
   /** Undefined when `ANTHROPIC_API_KEY` is not set: the route answers 503. */
   readonly insights: InsightService | undefined;
   readonly apiKey: string | undefined;
+  readonly rateLimits: RateLimits;
 }
 
 /** PLAN.md §7.9: provider failures as HTTP problems. Messages never carry model content. */
@@ -44,6 +46,8 @@ export function registerInsightRoutes(app: FastifyInstance, options: InsightRout
   routes.get(
     '/api/v1/repos/:owner/:repo/insights',
     {
+      // A cache miss costs a model call, so every insight request counts as costly.
+      config: costlyRoute(options.rateLimits),
       schema: {
         params: RepoParamsSchema,
         querystring: InsightQuerySchema,
