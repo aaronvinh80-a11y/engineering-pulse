@@ -5,7 +5,8 @@
 # runtime (non-root).
 # deps and runtime share a base image so better-sqlite3's native binary matches at runtime.
 
-ARG NODE_IMAGE=node:22-bookworm-slim
+# Pinned by digest (multi-arch index) so rebuilds are reproducible; update deliberately.
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
 
 FROM ${NODE_IMAGE} AS base
 WORKDIR /app
