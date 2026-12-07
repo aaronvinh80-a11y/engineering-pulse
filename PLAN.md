@@ -962,5 +962,5 @@ Rough budget: Day 1 = phases 0–3; Day 2 = phases 4–7.
 
 ## 13. Remaining open items
 
-- Confirm `claude-sonnet-5-5` with one live request in Phase 4 and choose the effort level from
-  the eval run.
+- Confirm `claude-sonnet-5-5` with one live request and choose the effort level from an
+  `npm run eval:llm` run. Deferred from Phase 4: no API key was available (see NOTES.md).

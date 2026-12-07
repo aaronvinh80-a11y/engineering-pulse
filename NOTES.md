@@ -155,3 +155,98 @@ feedback" even if people had commented before the merge. It now fetches comments
 a qualifying review before the merge. On the live fastify data this affects 0 PRs (no merged PR
 has only post-merge reviews), so the fix is covered by a mocked store test rather than by an
 observed difference.
+
+## Phase 4: LLM insights
+
+### Mocked tests (mocked)
+
+67 tests in five files cover the insight pipeline without calling any API:
+
+- `insight-validate.test.ts` is the mocked validator eval. A correct canned answer passes. Fifteen
+  broken variants are each rejected with the expected code: a hallucinated fact id, a wrong
+  `claimedValue`, digits (including a non-ASCII digit), an unknown PR, a malformed placeholder, a
+  missing alternative or supporting fact, the wrong direction, a score out of range, and a missing
+  `insufficient_data` reason.
+- `insight-units.test.ts` covers each confidence cap, the rendering of each unit, the fact sheet
+  (no logins, unique ids, null values left out) and the canonical cache key.
+- `insight-generate.test.ts` covers the retry. The assistant turn is passed back unchanged with
+  its thinking block, a second failure gives `LLM_OUTPUT_INVALID`, and provider errors are not
+  retried. It also runs the real SDK client against a fake `fetch`. The request carries
+  `output_config.effort`, the JSON-schema format and the cached system prompt, and has no
+  `temperature`. A refusal maps to `LLM_REFUSED`, and a 429 to `LLM_UNAVAILABLE` with
+  `Retry-After`.
+- `insight-routes.test.ts` covers the endpoint:
+  - 503 without a key, and the coverage rules of the metric endpoints.
+  - `insufficient_data` without a model call.
+  - The identical second request is a cache hit, with no second model call and one row.
+  - Concurrent identical requests share one call.
+  - A refresh needs the API key.
+  - Error mapping to 502, 503 and 504, and nothing is cached on failure.
+  - The logs hold tokens and validation codes, but no prompt, output or key.
+- `eval-score.test.ts` covers scoring of eval runs.
+
+### Re-sync of fastify/fastify (live GitHub)
+
+The system cleared the scratch directory that held the Phase 2–3 database, so fastify/fastify
+was synced again, this time into the git-ignored `data/engineering-pulse.db`. The backfill
+(`historyDays: 180`, history from 2026-06-09) succeeded with these figures:
+
+- 886 requests in 158 s, `rateLimitRemaining` 4113 afterwards.
+- 741 PRs, 337 issues, 590 review sets, 5 comment sets and 270 sizes.
+- 0 rejected records.
+
+This matches Phase 2's 883 requests in 158 s.
+
+Metrics for 2026-11-06 to 2026-12-05 against 2026-10-07 to 2026-11-05, bots excluded
+(`excludedBotRecords` 23). Coverage is complete with no warnings. These are the values the live
+insight check will be judged against:
+
+| Metric                             | Current      | Previous      | Change            |
+| ---------------------------------- | ------------ | ------------- | ----------------- |
+| PRs opened                         | 86           | 75            | +14.7 %           |
+| PRs merged                         | 25           | 35            | −28.6 %           |
+| Cycle time p50 / p90 (h)           | 22.2 / 813.1 | 68.8 / 1429.1 | −67.7 % / −43.1 % |
+| Time to first review p50 / p90 (h) | 7.8 / 183.5  | 8.2 / 106.4   | −5.5 % / +72.5 %  |
+| Review to merge p50 (h)            | 10.9         | 41.6          | −73.9 %           |
+| Merged PRs reviewed before merge   | 25 of 25     | 35 of 35      | —                 |
+| Reviews submitted                  | 115          | 167           | −31.1 %           |
+| Active reviewers                   | 13           | 13            | 0 %               |
+| Top reviewer share                 | 27.8 %       | 30.5 %        | −2.7 pp           |
+| Open PR backlog                    | 149          | 115           | +29.6 %           |
+| Awaiting first review              | 56           | 37            | +51.4 %           |
+| Issues opened / closed             | 12 / 6       | 10 / 8        | +20 % / −25 %     |
+
+### Without an Anthropic key (live server, no model)
+
+The built server, run against the re-synced fastify database with `ANTHROPIC_API_KEY` empty,
+answered `GET /insights` for that range with 503 `application/problem+json`, code
+`LLM_NOT_CONFIGURED`. `GET /metrics` on the same server answered 200. No model request was made.
+
+### Live model (live model): not run
+
+Skipped by decision: no Anthropic API key was available for this phase. None of the following
+has been done:
+
+- No live Anthropic request has been made, so whether `claude-sonnet-5-5` is accessible with
+  this request shape (structured output, explicit effort, system-prompt cache control) has not
+  been confirmed.
+- No real insight has been generated, so the narrative, hypotheses, confidence and grounding
+  have not been reviewed qualitatively.
+- The cache hit has not been observed live; the mocked route test covers it.
+- `npm run eval:llm` has not been run, so there are no eval scores, token counts, latencies or
+  costs to report.
+
+Prepared for when a key is available: a request guard (git-ignored `tmp/guard/`) that counts
+and caps `POST /v1/messages` across processes, and the metric values above to check the insight
+against. A known open question is that the system prompt (about 2.6k characters) may be below
+the minimum length for prompt caching; the live response's cache token counts will show it.
+
+### Phase 4 acceptance criteria
+
+| Criterion                                                 | Status                                                    |
+| --------------------------------------------------------- | --------------------------------------------------------- |
+| Mocked validator eval passes in CI                        | Pass (mocked)                                             |
+| One live call returns a validated insight                 | Not run (no API key)                                      |
+| Identical second call is a cache hit                      | Not run live (no API key); covered by a mocked route test |
+| 503 without key                                           | Pass (live server, no model)                              |
+| `npm run eval:llm` run once and its real results recorded | Not run (no API key)                                      |
