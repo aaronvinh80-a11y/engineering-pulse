@@ -1,6 +1,6 @@
 // Mocked: pure functions, no network.
 import { describe, expect, it } from 'vitest';
-import { deltaView, formatHours, formatPercent, shortDay } from './format';
+import { deltaView, formatHours, shortDay } from './format';
 
 describe('deltaView', () => {
   it('shows the relative change and marks a rise as good when up is better', () => {
@@ -43,9 +43,7 @@ describe('deltaView', () => {
 describe('formatters', () => {
   it('shows a dash for null rather than zero', () => {
     expect(formatHours(null)).toBe('—');
-    expect(formatPercent(null)).toBe('—');
     expect(formatHours(12.345)).toBe('12.3 h');
-    expect(formatPercent(0.256)).toBe('25.6%');
   });
 
   it('formats days in UTC', () => {

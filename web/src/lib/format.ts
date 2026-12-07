@@ -10,9 +10,6 @@ export const formatCount = (value: number): string => integer.format(value);
 export const formatHours = (value: number | null): string =>
   value === null ? '—' : `${oneDecimal.format(value)} h`;
 
-export const formatPercent = (fraction: number | null): string =>
-  fraction === null ? '—' : `${oneDecimal.format(fraction * 100)}%`;
-
 /** Which direction of change is an improvement for a metric. */
 export type Better = 'up' | 'down' | 'neither';
 export type Tone = 'good' | 'bad' | 'neutral';
