@@ -363,14 +363,14 @@ list, 404 `REPO_NOT_SYNCED`, 503 `LLM_NOT_CONFIGURED`, 400 `VALIDATION_ERROR` an
 uid. It makes no real GitHub or Anthropic calls.
 
 It passed locally on the arm64 image and on a `--platform linux/amd64` build, the platform of
-GitHub's runners. The CI job itself has not run yet, because nothing has been pushed.
+GitHub's runners. It then passed on GitHub Actions in the first CI run after the push (see Phase 7).
 
 ### Phase 5 acceptance criteria
 
-| Criterion                                                                                    | Status                                                                                             |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Fresh clone → `cp .env.example .env` → add tokens → `docker compose up` → curl examples work | Pass, on a clean copy of the repository files (live GitHub)                                        |
-| CI builds the image                                                                          | Verified locally with the CI commands on amd64 and arm64; the GitHub Actions run is pending a push |
+| Criterion                                                                                    | Status                                                                                 |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Fresh clone → `cp .env.example .env` → add tokens → `docker compose up` → curl examples work | Pass, on a clean copy of the repository files (live GitHub)                            |
+| CI builds the image                                                                          | Pass: built and smoke-tested on GitHub Actions (amd64), and locally on arm64 and amd64 |
 
 ## Phase 6: dashboard
 
@@ -481,3 +481,12 @@ the server's startup-failure path, before the logger exists.
 - Headless Chrome against the server on the synced database (live GitHub data): the dashboard
   renders under the CSP with no violations and no app errors; headers as listed above.
 - Docker: the image builds on the pinned base and `scripts/docker-smoke.sh` passes (arm64).
+
+### First CI run on GitHub (mocked)
+
+After the push of all phases, [run 47726921945](https://github.com/aaronvinh80-a11y/engineering-pulse/actions/runs/47726921945)
+passed: the `check` job (`npm ci`, `npm audit --audit-level=high`, lint, format check,
+typecheck, tests, build) in 1 min 13 s, and the `docker` job built the image on amd64 and passed
+the smoke test. GitHub warned that `actions/checkout@v4` and `actions/setup-node@v4` target the
+deprecated Node 20 runtime; both are now on v7, which runs on Node 24. Their breaking changes
+since v4 do not apply here: the npm cache is already set explicitly, and nothing is published.
