@@ -92,6 +92,19 @@ relevant.
 5. **Pure metric functions** take plain arrays and a window and return plain objects. No I/O.
 6. **Shared contracts.** Zod schemas for the public API live in `shared/`, used by server and web.
 
+**Packaging decisions (Phase 5)**
+
+- Multi-stage `Dockerfile`: production `node_modules` and the compiled `dist` are built in stages
+  on the same `node:22-bookworm-slim` base as the runtime, so better-sqlite3's native binary
+  matches. The image runs as the non-root `node` user; only `/data` (a volume) is writable.
+- The healthcheck lives in the image (`/readyz` via Node's `fetch`, since the slim image has no
+  curl), so `docker run` and `docker compose` both get it.
+- `compose.yaml` publishes the port on `127.0.0.1` only, runs with a read-only root filesystem,
+  no capabilities and `no-new-privileges`, and forces `HOST`, `PORT` and `DATABASE_PATH` so a
+  local `.env` cannot point the database outside the volume.
+- CI builds the image and runs `scripts/docker-smoke.sh` (mocked: placeholder token, no real API
+  calls).
+
 **Repository layout (npm workspaces)**
 
 ```

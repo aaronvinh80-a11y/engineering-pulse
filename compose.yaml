@@ -1,0 +1,31 @@
+# docker compose up --build
+# Reads secrets from .env (copy .env.example). The database lives in the `pulse-data` volume.
+services:
+  app:
+    build: .
+    image: engineering-pulse:local
+    env_file: .env
+    # These override anything in .env: inside the container the server must listen on all
+    # interfaces and keep its database on the volume.
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: '3000'
+      DATABASE_PATH: /data/engineering-pulse.db
+    # Published on localhost only: without API_KEY the service is meant for local use.
+    ports:
+      - '127.0.0.1:3000:3000'
+    volumes:
+      - pulse-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+volumes:
+  pulse-data:
