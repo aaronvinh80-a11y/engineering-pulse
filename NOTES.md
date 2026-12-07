@@ -39,6 +39,10 @@ process with one SQLite file. [PLAN.md](PLAN.md) explains each choice and its tr
 - **Live model verification.** Run one live insight and `npm run eval:llm`, review the
   hypotheses by hand, and choose the effort level from the results. This did not happen in
   Phase 4 because no API key was available.
+- **Check the model timeout against real latency.** Each model request has a 60 s timeout, with
+  adaptive thinking at medium effort and up to 16,000 output tokens. A long answer could exceed
+  it and return 504 `LLM_TIMEOUT`, and a validation retry adds a second call. Measure the
+  latency in the live run, then raise the timeout or stream the response if needed.
 - **Shared rate-limit store** (or a proxy-aware key) if the service ever runs behind a load
   balancer or as more than one process.
 - **Browser tests for the dashboard** (Playwright against a seeded database), in place of the
