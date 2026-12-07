@@ -28,3 +28,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  docker:
+    # Mocked: builds the image and smoke-tests it with a placeholder token; no real API calls.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t engineering-pulse:ci .
+      - run: scripts/docker-smoke.sh engineering-pulse:ci
